@@ -27,7 +27,7 @@
 // order (role_user); a polymorphic relation `x` uses x_id and x_type, whose
 // value is the class's morph name (its name, or @MorphName).
 import "std"
-import "grav-db"
+import { Connection } from "grav-db"
 import "mapping.grav"
 import "db.grav"
 import "builder.grav"

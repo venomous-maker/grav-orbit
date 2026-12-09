@@ -10,7 +10,7 @@
 //   let rows = DB.select("SELECT * FROM users WHERE age > ?", [18])
 //   let names = DB.table("users").where("age", ">", 18).orderBy("name").pluck("name")
 import "std"
-import "grav-db"
+import { Connection, DbError, ResultSet, Row } from "grav-db"
 import "mapping.grav"
 import "builder.grav"
 import "querylog.grav"

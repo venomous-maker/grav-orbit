@@ -11,7 +11,7 @@
 //       .orderBy("name").limit(20)
 //       .all()
 import "std"
-import "grav-db"
+import { Connection, ResultSet, Row } from "grav-db"
 import "mapping.grav"
 import "db.grav"
 import "querylog.grav"

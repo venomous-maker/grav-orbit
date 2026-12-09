@@ -20,7 +20,7 @@
 // `<table>_lock` (taken over when its process has died, or after
 // lockStaleSeconds). A unique index on the migration's name backs it up.
 import "std"
-import "grav-db"
+import { Connection } from "grav-db"
 import "db.grav"
 
 namespace orbit {

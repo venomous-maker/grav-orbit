@@ -17,7 +17,7 @@
 //   Schema.dropIfExists("posts")
 //   if (!Schema.hasTable("posts")) { ... }
 import "std"
-import "grav-db"
+import { Connection } from "grav-db"
 import "mapping.grav"
 import "db.grav"
 import "builder.grav"

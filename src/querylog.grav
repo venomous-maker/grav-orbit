@@ -9,7 +9,7 @@
 //   for (q in DB.getQueryLog()) { print("${q.ms} ms  ${q.sql}") }
 //   DB.listen(fn(q: QueryEvent) { if (q.ms > 100.0) { Log.warn("slow: " + q.toString()) } })
 import "std"
-import "grav-db"
+import { Connection, ResultSet, Row } from "grav-db"
 import "querycache.grav"
 
 namespace orbit {

@@ -13,7 +13,7 @@
 // once their time is up. Nothing is cached, or read from the cache, inside a
 // transaction.
 import "std"
-import "grav-db"
+import { ResultSet } from "grav-db"
 
 namespace orbit {
 

@@ -17,7 +17,7 @@
 //   let busy = User.has("posts", ">=", 3).with("posts").latest().get()
 //   u.delete()
 import "std"
-import "grav-db"
+import { Connection, Row } from "grav-db"
 import "mapping.grav"
 import "db.grav"
 import "querylog.grav"
