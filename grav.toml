@@ -4,4 +4,4 @@ grav = ">=1.15.0"
 paths = ["src"]
 
 [dependencies]
-grav-db = "github.com/venomous-maker/grav-db@v0.2.1"
+grav-db = "github.com/venomous-maker/grav-db@v0.2.2"
