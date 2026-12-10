@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.3.3 (2026-12-10)
+
 - `Model.loadCounts(list, relation, f)` counts a relation for objects read
   already, as `withCount` does for a query: for a hasMany, one `GROUP BY` query
   for all of them. `withCount`'s subquery per row made MariaDB read 23,000
