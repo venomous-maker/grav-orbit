@@ -377,6 +377,7 @@ namespace orbit {
         static fn with(relation: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).with(relation); }
         static fn with(relations: Array<string>) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).with(relations); }
         static fn withCount(relation: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withCount(relation); }
+        static fn withCount(relation: string, f: fn(Builder)) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withCount(relation, f); }
         static fn withSum(relation: string, name: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withSum(relation, name); }
         static fn withExists(relation: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withExists(relation); }
         static fn whereRelation(relation: string, name: string, op: string, value: any) -> Query<Self> {
@@ -627,6 +628,15 @@ namespace orbit {
             let key = Naming.snake(relation) + "_count";
             if (rows.size() > 0) { self.__extra().put(key, rows.get(0).get(key)); }
             return self;
+        }
+        // Counts `relation` for every one of `models` at once (countOf reads it), as withCount
+        // does for a query: for objects read already, a page of them say. A hasMany is one
+        // grouped query for all of them; `f` narrows what is counted.
+        static fn loadCounts(models: Array<Self>, relation: string, f: fn(Builder) = null) {
+            if (models.isEmpty()) { return; }
+            let map = TableMap.of(reflect(Self));
+            let dot = Str.indexOf(relation, ".");
+            Relation.named(map, dot > 0 ? relation[..dot] : relation).countEach(Relation.models::<Self>(models), relation, f);
         }
         // Saves it and every loaded related object (one level down, and theirs in turn).
         fn push() -> Self {

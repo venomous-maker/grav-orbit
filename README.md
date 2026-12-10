@@ -767,6 +767,7 @@ let author = post.author().get()                            // a User, or null
 
 user.posts().create(fields("title", "Hi"))                  // user_id set, saved
 user.posts().save(somePost)                                 // and saveMany(list)
+user.posts().replaceWith([fields("title", "A"), fields("title", "B")])   // the old ones deleted by key, in a transaction
 user.profile().create(fields("bio", "First programmer"))
 
 post.author().associate(bob)                                // sets user_id (save to keep it)
@@ -966,6 +967,12 @@ The added columns are `<relation>_count`, `<relation>_sum_<field>` (and
 `_avg_`, `_min_`, `_max_`) and `<relation>_exists`, in snake_case. `withAvg`,
 `withMin` and `withMax` are on `Query`: `User.query().withAvg("posts", "views")`.
 
+`withCount` adds a subquery for each row. Where most rows share one parent the
+database may read the whole related table for each of them, so for a page of
+objects already read, `Model.loadCounts(list, relation)` is usually faster: for
+a hasMany it counts them all in one `GROUP BY` query (other relations fall back
+to `withCount` for just those rows). `countOf` reads either.
+
 **On an object you have.**
 
 ```typescript
@@ -974,6 +981,7 @@ user.loadMissing("posts")             // unless it is loaded already
 user.relationLoaded("posts")          // whether it is
 user.load("posts", fn(q: Builder) { q.where("published", true) })   // with a constraint
 user.loadCount("posts").countOf("posts")
+User.loadCounts(users, "posts")       // for a list read already (a page): one grouped query for a hasMany
 user.posts().get()[0].title = "Edited"
 user.push()                           // saves the user and every loaded related object, all the way down
 ```

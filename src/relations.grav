@@ -71,6 +71,24 @@ namespace orbit {
         // [the foreign key on the owner's class, the key on the related class] for a belongsTo; null for the others.
         fn __ownerKeys() -> Array<FieldMap> { return null; }
 
+        // Sets `path`'s count (`<path>_count`, what countOf reads) on each of `parents`, as
+        // withCount would. Here withCount's subquery for just those parents; a hasMany
+        // counts them all in one grouped query instead.
+        fn countEach(parents: Array<Model>, path: string, f: fn(Builder)) { Relation.subqueryCounts(self.parentMap, parents, path, f); }
+        static fn subqueryCounts(map: TableMap, parents: Array<Model>, path: string, f: fn(Builder)) {
+            let id = map.requireId();
+            let q = new Builder(map, map.table, DB.connection(map.connection)).withTrashed()
+                .whereIn(id.field.name, Relation.keysOf(parents, id)).withCount(path, f);
+            let key = Naming.snake(path) + "_count";
+            let counts = new HashMap<string, any>();
+            let rows = q.rows();
+            for (i in 0..rows.size()) {
+                let r = rows.get(i);
+                counts.put("${r.get(id.column)}", r.get(key));
+            }
+            for (p in parents) { p.__extra().put(key, counts.getOr("${id.field.get(p)}", 0 as long)); }
+        }
+
         fn db() -> Connection { return DB.connection(self.relatedMap == null ? self.parentMap.connection : self.relatedMap.connection); }
         fn loaded() -> bool { return self.parent.__ld != null && self.parent.__ld.containsKey(self.key()); }
         // A get() that was not loaded: about to query for this one parent (N+1 detection).
@@ -205,10 +223,43 @@ namespace orbit {
             Persister.fill(obj, self.relatedMap, values, true);
             return self.save(obj);
         }
+        // Replaces these with new objects made from `rows`, in a transaction: the current
+        // ones are deleted by their keys, not by `WHERE foreign_key = ?`, which on MySQL
+        // locks the gap in the index even when nothing matches, so that two owners made
+        // at once each wait on the other's gap to insert (a deadlock). The new objects.
+        fn replaceWith(rows: Array<HashMap<string, any>>) -> Array<T> {
+            let out = new Array<T>();
+            DB.transaction(self.relatedMap.connection, fn() {
+                let id = self.relatedMap.requireId();
+                let old = self.query().pluck(id.field.name);
+                if (!old.isEmpty()) { new Query<T>(self.relatedMap).whereIn(id.field.name, old).delete(); }
+                for (r in rows) { out.push(self.create(r)); }
+            });
+            self.parent.__forget(self.key());
+            return out;
+        }
         fn existence(outer: Builder) -> Builder {
             let inner = outer.__sub(self.relatedMap, "__orbit_${outer.__depth + 1}");
             inner.__addCond(" AND ", Relation.on(inner, self.foreignKey) + " = " + Relation.on(outer, self.localKey), new Array<any>());
             return inner;
+        }
+        // One grouped query for every parent: withCount's subquery per parent can make the
+        // database read the whole related table once for each (it did, for 23,000 folders
+        // under one parent, when its statistics made the index look useless).
+        fn countEach(parents: Array<Model>, path: string, f: fn(Builder)) {
+            if (Str.indexOf(path, ".") >= 0) { Relation.subqueryCounts(self.parentMap, parents, path, f); return; }
+            let q = new Query<T>(self.relatedMap);
+            q.whereIn(self.foreignKey.field.name, Relation.keysOf(parents, self.localKey));
+            if (f != null) { f(q); }
+            let rows = q.selectRaw(q.col(self.foreignKey.field.name) + " AS __orbit_k, COUNT(*) AS __orbit_n")
+                .groupBy(self.foreignKey.field.name).rows();
+            let counts = new HashMap<string, long>();
+            for (i in 0..rows.size()) {
+                let r = rows.get(i);
+                counts.put("${r.get("__orbit_k")}", Builder.toLong(r.get("__orbit_n")));
+            }
+            let key = Naming.snake(path) + "_count";
+            for (p in parents) { p.__extra().put(key, counts.getOr("${self.localKey.field.get(p)}", 0) as any); }
         }
         fn eager(parents: Array<Model>, nested: string) {
             let q = new Query<T>(self.relatedMap);

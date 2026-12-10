@@ -855,3 +855,35 @@ test "observers, Prunable, touches, transaction retries, read/write connections"
     Schema.dropIfExists("spokes")
     Schema.dropIfExists("hubs")
 }
+
+test "counts for objects read already, and replacing a hasMany's rows" {
+    setUp()
+    let users = User.orderBy("name").get()
+    // a hasMany: one grouped query, the same numbers as withCount (soft-deleted posts left out)
+    Post.where("title", "like", "Grav%").first().delete()
+    User.loadCounts(users, "posts")
+    let counted = User.withCount("posts").orderBy("name").get()
+    assertEq("${users[0].countOf("posts")} ${users[1].countOf("posts")} ${users[2].countOf("posts")}",
+        "${counted[0].countOf("posts")} ${counted[1].countOf("posts")} ${counted[2].countOf("posts")}")
+    assertEq(users[2].countOf("posts"), 0 as long)
+    // narrowed by a constraint
+    User.loadCounts(users, "posts", fn(q: Builder) { q.where("published", true) })
+    let published = User.withCount("posts", fn(q: Builder) { q.where("published", true) }).orderBy("name").get()
+    assertEq("${users[0].countOf("posts")} ${users[1].countOf("posts")}", "${published[0].countOf("posts")} ${published[1].countOf("posts")}")
+    // another kind of relation (withCount's subquery, for just these users)
+    User.loadCounts(users, "roles")
+    let roles = User.withCount("roles").orderBy("name").get()
+    assertEq("${users[0].countOf("roles")} ${users[1].countOf("roles")} ${users[2].countOf("roles")}",
+        "${roles[0].countOf("roles")} ${roles[1].countOf("roles")} ${roles[2].countOf("roles")}")
+    User.loadCounts(new Array<User>(), "posts")             // (nothing to count: no query)
+
+    // replaceWith: the old rows go (by their keys), the new ones come, others' stay
+    let ada = users[0]
+    let bobBefore = User.where("name", "Bob").first().posts().count()
+    let made = ada.posts().replaceWith([fields("title", "New one"), fields("title", "New two")])
+    assertEq(made.size(), 2)
+    assertEq("${ada.posts().orderBy("title").pluck("title")}", "[New one, New two]")
+    assertEq(User.where("name", "Bob").first().posts().count(), bobBefore)
+    assertEq(ada.posts().replaceWith(new Array<HashMap<string, any>>()).size(), 0)
+    assertEq(ada.posts().count(), 0 as long)
+}

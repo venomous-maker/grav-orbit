@@ -6,6 +6,18 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- `Model.loadCounts(list, relation, f)` counts a relation for objects read
+  already, as `withCount` does for a query: for a hasMany, one `GROUP BY` query
+  for all of them. `withCount`'s subquery per row made MariaDB read 23,000
+  folders once for each folder under the same parent (over two minutes a page).
+- `hasMany.replaceWith(rows)` replaces the related rows in a transaction,
+  deleting the old ones by their keys: `WHERE foreign_key = ?` locks the index
+  gap on MySQL even when nothing matches, so two owners made at once deadlocked.
+- `Model.withCount(relation, f)`, with a constraint (it was only on `Query`).
+- A deadlock inside nested transactions reaches the caller as the deadlock
+  (code 1213), so `DB.transaction(body, attempts)` retries it: with grav-db
+  0.2.2, which no longer hides it behind "SAVEPOINT grav_sp1 does not exist".
+
 ## 0.3.2 (2026-12-09)
 
 - Needs grav 1.15.0 or later: with 1.14, the standard library's `Pool` and
