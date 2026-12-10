@@ -887,3 +887,17 @@ test "counts for objects read already, and replacing a hasMany's rows" {
     assertEq(ada.posts().replaceWith(new Array<HashMap<string, any>>()).size(), 0)
     assertEq(ada.posts().count(), 0 as long)
 }
+
+test "connectLazily: no connection until the first query" {
+    let opened = 0
+    DB.connectLazily(fn() -> Connection { opened += 1; return Sqlite.open(":memory:") }, "lazy")
+    assertEq(opened, 0)
+    assertEq(DB.hasConnection("lazy"), true)
+    assertEq(DB.isOpen("lazy"), false)
+    DB.connection("lazy").exec("CREATE TABLE t (v INTEGER)")
+    DB.connection("lazy").exec("INSERT INTO t VALUES (1)")
+    assertEq(opened, 1)
+    assertEq(DB.isOpen("lazy"), true)
+    DB.disconnect("lazy")
+    assertEq(DB.hasConnection("lazy"), false)
+}

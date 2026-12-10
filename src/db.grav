@@ -49,6 +49,9 @@ namespace orbit {
         private static hooks: ThreadLocal<HashMap<string, Array<AfterCommit>>> = new ThreadLocal<HashMap<string, Array<AfterCommit>>>(fn() -> HashMap<string, Array<AfterCommit>> { return new HashMap<string, Array<AfterCommit>>(); })
 
         private static named: HashMap<string, Connection> = new HashMap<string, Connection>()
+        // connectLazily's openers, by name: run (once) by the first connection() call.
+        private static openers: HashMap<string, fn() -> Connection> = new HashMap<string, fn() -> Connection>()
+        private static opening: Mutex = new Mutex()
 
         private static reads: HashMap<string, ReplicaSet> = new HashMap<string, ReplicaSet>()
         // useOnThisThread's connections, by "thread id\tname" (write) and "thread id\tname\tread".
@@ -63,7 +66,18 @@ namespace orbit {
         static fn connect(db: Connection, name: string = "default") {
             DB.named.put(name, db);
             DB.reads.remove(name);
+            DB.openers.remove(name);
         }
+        // The same, but `open` runs only when the connection is first used: a program
+        // that reads no rows (a console command such as key:generate) never connects,
+        // and a database that is down fails the first query, not the start.
+        static fn connectLazily(open: fn() -> Connection, name: string = "default") {
+            DB.named.remove(name);
+            DB.reads.remove(name);
+            DB.openers.put(name, open);
+        }
+        // Whether `name` has a connection open (one connectLazily's has not opened yet: false).
+        static fn isOpen(name: string = "default") -> bool { return DB.named.containsKey(name == "" ? "default" : name); }
         // Makes `write` the connection writes and transactions use, but `read` the
         // one `select`, `selectOne`, `scalar` and a query's reading methods use
         // instead (a read replica): until a transaction opens, when they go back to
@@ -133,6 +147,17 @@ namespace orbit {
                 if (own != null) { return own; }
             }
             let db = DB.named.getOr(key, null);
+            if (db == null && DB.openers.containsKey(key)) {
+                DB.opening.lock();
+                try {
+                    db = DB.named.getOr(key, null);
+                    if (db == null && DB.openers.containsKey(key)) {
+                        db = DB.openers[key]();
+                        DB.named.put(key, db);
+                        DB.openers.remove(key);
+                    }
+                } finally { DB.opening.unlock(); }
+            }
             if (db == null) {
                 throw new StateError(key == "default" ? "no database for Orbit: call DB.connect(db) first"
                     : "no database connection called '" + key + "': DB.connect(db, \"" + key + "\")");
@@ -142,7 +167,7 @@ namespace orbit {
         // Whether a connection called `name` is set.
         static fn hasConnection(name: string = "default") -> bool {
             let key = name == "" ? "default" : name;
-            return DB.named.containsKey(key) || ((DB.threadsOn.get() != 0) && DB.forThread(key, false) != null);
+            return DB.named.containsKey(key) || DB.openers.containsKey(key) || ((DB.threadsOn.get() != 0) && DB.forThread(key, false) != null);
         }
         // Forgets the connection called `name` (closing it is yours; its read
         // replicas too, if `connect` gave them).
@@ -150,6 +175,7 @@ namespace orbit {
             DB.named.remove(name);
             DB.reads.remove(name);
             DB.sticky.remove(name);
+            DB.openers.remove(name);
         }
 
         // ── one connection per thread ────────────────────────────────────────────

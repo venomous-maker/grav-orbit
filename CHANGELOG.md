@@ -14,6 +14,9 @@ compiler versions it builds with.
   deleting the old ones by their keys: `WHERE foreign_key = ?` locks the index
   gap on MySQL even when nothing matches, so two owners made at once deadlocked.
 - `Model.withCount(relation, f)`, with a constraint (it was only on `Query`).
+- `DB.connectLazily(open, name)` opens the connection at its first use
+  (`DB.isOpen(name)` says whether it has), so a program that reads no rows
+  never connects.
 - A deadlock inside nested transactions reaches the caller as the deadlock
   (code 1213), so `DB.transaction(body, attempts)` retries it: with grav-db
   0.2.2, which no longer hides it behind "SAVEPOINT grav_sp1 does not exist".

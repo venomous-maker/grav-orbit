@@ -105,6 +105,7 @@ Orbit works on grav-db connections that you open and hand to `DB`:
 DB.connect(Sqlite.open("app.db"))                                           // the default connection
 DB.connect(MySql.open("mysql://app:secret@localhost/shop"))                 // (or a server)
 DB.connect(Postgres.open("postgresql://app:secret@localhost/reports"), "reports")   // a named one
+DB.connectLazily(fn() -> Connection { return MySql.open(url) })            // opened at the first query
 ```
 
 Models use the default connection unless their class says otherwise:
