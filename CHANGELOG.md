@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.3.4 (2026-12-11)
+
 - `Orbit.rememberTotals(seconds)`: `paginate()` remembers the `COUNT(*)` behind
   its total for that long, by the query's SQL and values, and Orbit's own writes
   to the table drop it at once. In a CRM's contacts list on MySQL (2,000 rows,
