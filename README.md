@@ -149,6 +149,12 @@ their number), `DateTime`, `Decimal`, `Bytes`, `JsonValue` or `any`, and the
 `T?` forms of these, are columns. Fields holding other objects (lists, maps,
 models) are not.
 
+**NULL in a plain field.** A `T?` field reads a NULL as null. A plain `string`,
+number or `bool` field can't hold null, so a NULL in its column (a nullable
+`TEXT` column, a row written by something else) reads as `""`, `0` or `false`,
+instead of failing the whole query. Saving the model unchanged leaves the NULL
+in the column.
+
 **The conventions.**
 
 - The table is the class name, snake_case and plural: `User` is `users`,

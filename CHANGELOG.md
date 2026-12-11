@@ -6,6 +6,12 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- A NULL in a column under a plain `string`, number or `bool` field loads as
+  `""`, `0` or `false`. Before, it threw "cannot hold null" and failed the whole
+  query: one row with a NULL in a nullable `TEXT` column (`notes`,
+  `description`) broke every list that loaded it. `T?` fields still load null,
+  and an unchanged model's save leaves the NULL in its column.
+
 ## 0.3.3 (2026-12-10)
 
 - `Model.loadCounts(list, relation, f)` counts a relation for objects read

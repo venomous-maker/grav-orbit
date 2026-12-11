@@ -91,6 +91,10 @@ namespace orbit {
         // (a column value that may need converting), 4 string, 5 int or long (one
         // whose column value is already what the field holds), 0 anything else.
         public code: int = 0
+        // What a NULL in its column loads as: null for a field that can hold it (T?,
+        // objects, any), else the type's empty value ("", 0, false), so a nullable
+        // column under a plain `string` field reads as "" instead of failing the row.
+        public whenNull: any = null
 
         constructor(field: FieldInfo, column: string, kind: string) {
             self.field = field;
@@ -98,6 +102,13 @@ namespace orbit {
             self.kind = kind;
             self.code = kind == "decimal" ? 1 : kind == "json" ? 2 : kind == "datetime" ? 3 :
                         kind == "string" ? 4 : kind == "int" || kind == "long" ? 5 : 0;
+            if (!field.isNullable() && !field.isObject() && !field.isEnum()) {
+                let t = field.typeName;
+                if (t == "string") { self.whenNull = ""; }
+                else if (t == "int" || t == "long" || t == "short" || t == "byte") { self.whenNull = 0; }
+                else if (t == "double" || t == "float") { self.whenNull = 0.0; }
+                else if (t == "bool") { self.whenNull = false; }
+            }
         }
         // The value its column gets from `obj` (through its cast).
         fn columnValue(obj: any) -> any {
@@ -105,7 +116,7 @@ namespace orbit {
             return self.cast == null || v == null ? v : self.cast.set(v);
         }
         // Sets the field from its column's value (through its cast).
-        fn setFromColumn(obj: any, v: any) { self.field.set(obj, self.cast == null || v == null ? v : self.cast.get(v)); }
+        fn setFromColumn(obj: any, v: any) { self.field.set(obj, v == null ? self.whenNull : (self.cast == null ? v : self.cast.get(v))); }
     }
 
     // A class's table: built once per class from its fields and decorators.

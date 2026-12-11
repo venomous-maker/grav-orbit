@@ -901,3 +901,31 @@ test "connectLazily: no connection until the first query" {
     DB.disconnect("lazy")
     assertEq(DB.hasConnection("lazy"), false)
 }
+
+@Table("memos") @Connection("nulls") class Memo extends Model {
+    public id: long = 0
+    public notes: string = "x"
+    public hits: long = 7
+    public ratio: double = 1.5
+    public done: bool = true
+    public maybe: string? = "y"
+    public due: DateTime? = null
+    constructor() {}
+}
+
+test "NULL in a nullable column loads into a plain field as its empty value" {
+    DB.connect(Sqlite.open(":memory:"), "nulls")
+    let db = DB.connection("nulls")
+    db.exec("CREATE TABLE memos (id INTEGER PRIMARY KEY, notes TEXT, hits INTEGER, ratio REAL, done INTEGER, maybe TEXT, due TEXT)")
+    db.exec("INSERT INTO memos (id) VALUES (1)")
+    let m = Memo.find(1)
+    assertEq("[${m.notes}] ${m.hits} ${m.ratio} ${m.done} ${m.maybe == null} ${m.due == null}", "[] 0 0 false true true")
+    assertEq(m.isDirty(), false)
+    m.save()                                                    // nothing changed: the NULLs stay
+    assertEq(db.queryValue("SELECT notes IS NULL FROM memos WHERE id = 1") as long, 1 as long)
+    m.notes = "seen"
+    m.save()
+    assertEq(db.queryValue("SELECT notes FROM memos WHERE id = 1") as string, "seen")
+    assertEq(db.queryValue("SELECT hits IS NULL FROM memos WHERE id = 1") as long, 1 as long)
+    DB.disconnect("nulls")
+}
