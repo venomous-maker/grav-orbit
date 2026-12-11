@@ -929,3 +929,34 @@ test "NULL in a nullable column loads into a plain field as its empty value" {
     assertEq(db.queryValue("SELECT hits IS NULL FROM memos WHERE id = 1") as long, 1 as long)
     DB.disconnect("nulls")
 }
+
+@Table("tallies") @Connection("totals") class Tally extends Model {
+    public id: long = 0
+    public kind: string = ""
+    constructor() {}
+}
+
+test "rememberTotals: paginate counts once, until a write" {
+    DB.connect(Sqlite.open(":memory:"), "totals")
+    let db = DB.connection("totals")
+    db.exec("CREATE TABLE tallies (id INTEGER PRIMARY KEY, kind TEXT)")
+    for (i in 0..30) { db.exec("INSERT INTO tallies (kind) VALUES ('" + (i % 3 == 0 ? "a" : "b") + "')") }
+    let counts = new AtomicInt(0)
+    DB.listen(fn(e: QueryEvent) { if (!e.cached && Str.contains(e.sql, "COUNT(*)") && Str.contains(e.sql, "tallies")) { counts.increment() } })
+    Orbit.rememberTotals(60)
+    let p1 = Tally.where("kind", "b").paginate(1, 5)
+    let p2 = Tally.where("kind", "b").paginate(2, 5)
+    assertEq("${p1.total} ${p2.total} ${p2.items.size()} ${counts.get()}", "20 20 5 1")
+    assertEq(Tally.where("kind", "a").paginate(1, 5).total, 10 as long)             // another query: counted
+    assertEq(counts.get(), 2)
+    let t = new Tally(); t.kind = "b"; t.save()                                      // a write: its totals go
+    assertEq(Tally.where("kind", "b").paginate(1, 5).total, 21 as long)
+    assertEq(counts.get(), 3)
+    assertEq(Tally.where("kind", "b").count(), 21 as long)                            // count() itself is not remembered
+    Orbit.rememberTotals(0)
+    Tally.where("kind", "b").paginate(1, 5)
+    Tally.where("kind", "b").paginate(1, 5)
+    assertEq(counts.get(), 6)
+    Orbit.useQueryCache(null)
+    DB.disconnect("totals")
+}

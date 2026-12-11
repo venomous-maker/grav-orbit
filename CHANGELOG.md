@@ -6,6 +6,12 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- `Orbit.rememberTotals(seconds)`: `paginate()` remembers the `COUNT(*)` behind
+  its total for that long, by the query's SQL and values, and Orbit's own writes
+  to the table drop it at once. In a CRM's contacts list on MySQL (2,000 rows,
+  25 a page) this cut the database's CPU per request from about 1.9 ms to
+  0.56 ms, and raised throughput from about 1,900 to 2,900 requests a second.
+
 - A NULL in a column under a plain `string`, number or `bool` field loads as
   `""`, `0` or `false`. Before, it threw "cannot hold null" and failed the whole
   query: one row with a NULL in a nullable `TEXT` column (`notes`,

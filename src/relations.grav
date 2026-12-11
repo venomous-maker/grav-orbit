@@ -1074,6 +1074,17 @@ namespace orbit {
             Sql.cache = c;
             return c;
         }
+        // How long paginate() remembers its total (milliseconds; 0: counts every time).
+        static totalsMs: long = 0
+        // paginate() remembers the COUNT(*) behind its total for `seconds`, by the
+        // query's SQL and values: a list read page after page (an API's index) counts
+        // once, not on every request, and the count is what grows with the table.
+        // A write Orbit makes in this process drops it at once; one made elsewhere
+        // shows within `seconds`. Turns the in-memory query cache on if none is set.
+        static fn rememberTotals(seconds: float) {
+            Orbit.totalsMs = seconds <= 0.0 ? 0 : (seconds * 1000.0) as long;
+            if (Orbit.totalsMs > 0 && Sql.cache == null) { Orbit.cacheQueries(); }
+        }
         // Keeps them in `store` instead (null: remember() reads the database again).
         static fn useQueryCache(store: QueryCache) { Sql.cache = store; }
         static fn queryCache() -> QueryCache { return Sql.cache; }

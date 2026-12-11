@@ -717,6 +717,21 @@ cache, inside a transaction; what a transaction writes is invalidated again
 when it ends. `Orbit.useQueryCache(store)` takes a `QueryCache` of your own;
 `MemoryQueryCache` counts its `hits` and `misses`.
 
+**Totals of paginated lists.** `paginate()` counts every match for its total,
+and that `COUNT(*)` grows with the table: on a list read page after page it
+is often most of the database's work. `Orbit.rememberTotals(seconds)` keeps
+each total for that long (by the query's SQL and values), so the list counts
+once, not on every request:
+
+```typescript
+Orbit.rememberTotals(10)                                      // at startup; turns the cache on if needed
+let page = Contact.where("status", "active").latest().paginate(2, 25)   // counted once in 10 s
+```
+
+A write Orbit makes to the table in this process drops the totals at once, so
+a user sees the contact they just added. A write from another process (a queue
+worker) shows within `seconds`. A query's own `remember()` still wins.
+
 ## Relations
 
 A relation is a method of the model that returns one. The type argument comes

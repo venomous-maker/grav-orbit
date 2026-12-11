@@ -1043,9 +1043,13 @@ namespace orbit {
             let next = more && got.size() > 0 ? "${id.field.get(got[got.size() - 1])}" : "";
             return new CursorPage<T>(got, perPage, next);
         }
-        // Page `page` (from 1) of `perPage` matches, with the total.
+        // Page `page` (from 1) of `perPage` matches, with the total (remembered for
+        // a while with Orbit.rememberTotals).
         fn paginate(page: long = 1, perPage: long = 15) -> Page<T> {
+            let keep = self.__cacheMs;
+            if (keep < 0 && Orbit.totalsMs > 0) { self.__cacheMs = Orbit.totalsMs; }
             let total = self.count();
+            self.__cacheMs = keep;
             self.forPage(page, perPage);
             return new Page<T>(self.get(), total, page, perPage);
         }
