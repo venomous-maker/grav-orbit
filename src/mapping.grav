@@ -46,6 +46,19 @@ namespace orbit {
             }
             return out.toString();
         }
+        // snake_case or kebab-case to camelCase: "line_item" -> "lineItem".
+        static fn camel(name: string) -> string {
+            if (!name.contains("_") && !name.contains("-")) { return name; }
+            let out = new StringBuilder();
+            let up = false;
+            for (i in 0..name.length) {
+                let c = name[i];
+                if (c == ('_' as byte) || c == ('-' as byte)) { up = out.length() > 0; continue; }
+                out.append(up ? c.toUpper().toChar() : c.toChar());
+                up = false;
+            }
+            return out.toString();
+        }
         // English plurals for table names: "user" -> "users", "category" ->
         // "categories", "box" -> "boxes", "address" -> "addresses".
         static fn plural(word: string) -> string {

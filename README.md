@@ -1133,6 +1133,42 @@ hub.save()                  // every spoke's updatedAt is now, in one UPDATE
 Nothing happens when the relation has no matching row, or its related class
 has no `updatedAt`.
 
+### Route model binding
+
+Every model can stand for itself in a route, as in Laravel: apogee-routing
+gives a controller action's `post: Post` parameter the Post its route value
+names, and answers 404 when there is none. No code is needed on the model.
+
+```typescript
+r.get::<PostController>("/posts/{post}", "show")                   // by id
+r.get::<PostController>("/p/{post:slug}", "show")                  // by slug
+r.get::<PostController>("/users/{user}/posts/{post}", "show").scopeBindings()   // the user's own, through posts()
+r.get::<PostController>("/bin/{post}", "show").withTrashed()       // soft-deleted ones too
+```
+
+| Method (override any) | Default |
+|---|---|
+| `routeKeyName()` | the field found by when the route names none: the id |
+| `routeKey()` | this object's value of that field: what `r.url(...)` puts in the path |
+| `resolveRouteBinding(value, field)` | the row whose `field` (or `routeKeyName()`) is `value`; soft-deleted ones are left out |
+| `resolveSoftDeletableRouteBinding(value, field)` | the same with soft-deleted ones, for `.withTrashed()` routes |
+| `resolveChildRouteBinding(child, value, field)` | a child found through the relation named after the parameter in the plural: `{post}` uses `posts()`, `{line_item}` uses `lineItems()` |
+| `resolveSoftDeletableChildRouteBinding(child, value, field)` | the same with soft-deleted ones |
+
+```typescript
+class Tag extends Model {
+    public id: long = 0
+    public slug: string = ""
+    fn routeKeyName() -> string { return "slug" }   // /tags/{tag} finds by slug, and r.url puts the slug in
+}
+```
+
+A route value that cannot be the field's value (`/posts/abc` for an integer
+id) finds nothing, so it is a 404, not an error. A field the model does not
+have, or a scoped child without its relation, is a `StateError` that says
+which. A model may still declare its own `static fn resolveRouteBinding(value,
+field)`; the router uses it instead.
+
 ### Prunable: deleting old rows in batches
 
 A model implementing `fn prunable() -> Query<Self>` can prune itself:

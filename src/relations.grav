@@ -62,6 +62,16 @@ namespace orbit {
         // Where a parent keeps it once loaded.
         abstract fn key() -> string
 
+        // Route binding on a scoped route: the related object whose `field`
+        // ("": its routeKeyName()) is `value`, or null.
+        fn routeChild(field: string, value: string, trashed: bool) -> Model {
+            if (self.relatedMap == null) { throw new StateError("a morphTo relation cannot find a scoped route child: override resolveChildRouteBinding"); }
+            let name = field == "" ? (self.relatedMap.info.create() as Model).routeKeyName() : field;
+            let v = Model.__routeValue(self.relatedMap, name, value);
+            return v == null ? null : self.findChild(name, v, trashed);
+        }
+        fn findChild(name: string, v: any, trashed: bool) -> Model { throw new StateError("this relation cannot find a scoped route child"); }
+
         // An eager query, before it runs: the nested relations to load with it, and with's constraint.
         fn prepare(q: Builder, nested: string) {
             if (self.cacheMs > 0) { q.__cacheMs = self.cacheMs; }
@@ -186,6 +196,7 @@ namespace orbit {
         }
         fn key() -> string { return "hasMany:" + self.relatedMap.table + "." + self.foreignKey.column; }
         // A query for the related objects (narrow it further, then get, count, ...).
+        fn findChild(name: string, v: any, trashed: bool) -> Model { let q = self.query(); if (trashed) { q.withTrashed(); } return q.where(name, v).first() as Model; }
         fn query() -> Query<T> {
             let q = new Query<T>(self.relatedMap);
             q.where(self.foreignKey.field.name, self.localKey.field.get(self.parent));
@@ -287,6 +298,7 @@ namespace orbit {
             self.localKey = localKey != "" ? Relation.field(self.parentMap, localKey, "a local key") : self.parentMap.requireId();
         }
         fn key() -> string { return "hasOne:" + self.relatedMap.table + "." + self.foreignKey.column + (self.ofAgg == "" ? "" : ":" + self.ofAgg + "." + self.ofCol.column); }
+        fn findChild(name: string, v: any, trashed: bool) -> Model { let q = self.query(); if (trashed) { q.withTrashed(); } return q.where(name, v).first() as Model; }
         fn query() -> Query<T> {
             let q = new Query<T>(self.relatedMap);
             q.where(self.foreignKey.field.name, self.localKey.field.get(self.parent));
@@ -389,6 +401,7 @@ namespace orbit {
             Persister.fill(obj, self.relatedMap, self.defaults, false);
             return obj;
         }
+        fn findChild(name: string, v: any, trashed: bool) -> Model { let q = self.query(); if (trashed) { q.withTrashed(); } return q.where(name, v).first() as Model; }
         fn query() -> Query<T> {
             let q = new Query<T>(self.relatedMap);
             q.where(self.ownerKey.field.name, self.foreignKey.field.get(self.parent));
@@ -530,6 +543,7 @@ namespace orbit {
             return out;
         }
         // A query for the linked objects; each has the pivot's columns in extra("pivot_<column>").
+        fn findChild(name: string, v: any, trashed: bool) -> Model { let q = self.query(); if (trashed) { q.withTrashed(); } return q.where(name, v).first() as Model; }
         fn query() -> Query<T> {
             let q = new Query<T>(self.relatedMap);
             self.joinPivot(q);
@@ -697,6 +711,7 @@ namespace orbit {
             self.secondLocalKey = secondLocalKey != "" ? Relation.field(self.throughMap, secondLocalKey, "a key") : self.throughMap.requireId();
         }
         fn key() -> string { return "through:" + self.relatedMap.table + "." + self.throughMap.table + "." + self.firstKey.column; }
+        fn findChild(name: string, v: any, trashed: bool) -> Model { let q = self.query(); if (trashed) { q.withTrashed(); } return q.where(name, v).first() as Model; }
         fn query() -> Query<T> {
             let q = new Query<T>(self.relatedMap);
             self.joinThrough(q);
@@ -760,6 +775,7 @@ namespace orbit {
         fn key() -> string { return "oneThrough:" + self.many.key(); }
         fn relatedOne() -> Model { return self.get() as Model; }
         fn relatedQuery() -> Builder { return self.query(); }
+        fn findChild(name: string, v: any, trashed: bool) -> Model { let q = self.query(); if (trashed) { q.withTrashed(); } return q.where(name, v).first() as Model; }
         fn query() -> Query<T> { return self.many.query(); }
         fn get() -> T {
             if (self.loaded()) { return self.parent.__loaded()[self.key()] as T; }
@@ -791,6 +807,7 @@ namespace orbit {
             self.localKey = self.parentMap.requireId();
         }
         fn key() -> string { return "morph:" + self.relatedMap.table + "." + self.idField.column; }
+        fn findChild(name: string, v: any, trashed: bool) -> Model { let q = self.query(); if (trashed) { q.withTrashed(); } return q.where(name, v).first() as Model; }
         fn query() -> Query<T> {
             let q = new Query<T>(self.relatedMap);
             q.where(self.idField.field.name, self.localKey.field.get(self.parent));
@@ -849,6 +866,7 @@ namespace orbit {
         fn key() -> string { return "morphOne:" + self.many.key(); }
         fn relatedOne() -> Model { return self.get() as Model; }
         fn relatedQuery() -> Builder { return self.query(); }
+        fn findChild(name: string, v: any, trashed: bool) -> Model { let q = self.query(); if (trashed) { q.withTrashed(); } return q.where(name, v).first() as Model; }
         fn query() -> Query<T> { return self.many.query(); }
         fn get() -> T {
             if (self.loaded()) { return self.parent.__loaded()[self.key()] as T; }

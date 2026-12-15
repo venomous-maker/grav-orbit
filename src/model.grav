@@ -437,6 +437,63 @@ namespace orbit {
         static fn paginate(page: long = 1, perPage: long = 15) -> Page<Self> { return new Query<Self>(TableMap.of(reflect(Self))).paginate(page, perPage); }
         static fn chunk(size: int, f: fn(Array<Self>)) { new Query<Self>(TableMap.of(reflect(Self))).chunk(size, f); }
 
+        // ── route model binding ──────────────────────────────────────────────────
+        // apogee-routing calls these on a blank object of the class, so every
+        // model binds without code: a controller's `fn show(post: Post)` on
+        // "/posts/{post}" gets the Post, or the route answers 404. Override them
+        // as in Laravel (routeKeyName to find by another field everywhere).
+
+        // The field a route value finds an object by when the route names none
+        // ({post}, not {post:slug}): the id.
+        fn routeKeyName() -> string {
+            let map = TableMap.of(ClassInfo.of(self));
+            return map.id != null ? map.id.field.name : "id";
+        }
+        // This object's value of that field: what r.url("posts.show", {"post": post}) puts in the URL.
+        fn routeKey() -> string {
+            let f = TableMap.of(ClassInfo.of(self)).find(self.routeKeyName());
+            return f == null ? "" : str(f.field.get(self));
+        }
+        // The object a route value stands for, found by `field` ({post:slug}) or
+        // routeKeyName(); null when there is none (a 404). Soft-deleted ones are not found.
+        fn resolveRouteBinding(value: string, field: string) -> any { return Model.__bindRoute(self, value, field, false); }
+        // The same on a route marked .withTrashed(): soft-deleted ones too.
+        fn resolveSoftDeletableRouteBinding(value: string, field: string) -> any { return Model.__bindRoute(self, value, field, true); }
+        // On a scoped route (/posts/{post}/comments/{comment}, .scopeBindings()):
+        // the child among this object's own, through the relation named after
+        // the parameter in the plural (comments(); {line_item}: lineItems()).
+        fn resolveChildRouteBinding(child: string, value: string, field: string) -> any { return self.__bindChild(child, value, field, false); }
+        fn resolveSoftDeletableChildRouteBinding(child: string, value: string, field: string) -> any { return self.__bindChild(child, value, field, true); }
+
+        static fn __bindRoute(blank: Model, value: string, field: string, trashed: bool) -> any {
+            let map = TableMap.of(ClassInfo.of(blank));
+            let name = field == "" ? blank.routeKeyName() : field;
+            let v = Model.__routeValue(map, name, value);
+            if (v == null) { return null; }
+            let q = new Query<Model>(map);
+            if (trashed) { q.withTrashed(); }
+            return q.where(name, v).first();
+        }
+        fn __bindChild(child: string, value: string, field: string, trashed: bool) -> any {
+            let info = ClassInfo.of(self);
+            let name = Naming.plural(Naming.camel(child));
+            let m = info.method(name);
+            let rel = m != null && m.paramCount() == 0 ? m.invoke(self) : null;
+            if (!(rel is Relation)) {
+                throw new StateError(info.simpleName() + " has no " + name + "() relation for the scoped route parameter {" + child + "}: add one, or override resolveChildRouteBinding");
+            }
+            return (rel as Relation).routeChild(field, value, trashed);
+        }
+        // A route value as the value of field `name`: a number for an integer
+        // field (null when it is not one: no row can match, so a 404, not an error).
+        static fn __routeValue(map: TableMap, name: string, value: string) -> any {
+            let f = map.find(name);
+            if (f == null) { throw new StateError(map.info.simpleName() + " has no field `" + name + "` to find it by from a route"); }
+            if (f.kind != "int" && f.kind != "long") { return value; }
+            if (!Format.isInt(value)) { return null; }
+            try { return Format.toLong(value) as any; } catch (e: Exception) { return null; }
+        }
+
         // ── making and changing ─────────────────────────────────────────────────
         // A new object with these fields set (not @Guarded ones), saved.
         static fn create(values: HashMap<string, any>) -> Self {

@@ -286,6 +286,50 @@ test "soft deletes" {
     assertEq(Post.withTrashed().count(), 3 as long)
 }
 
+fn fails(f: fn()) -> bool { try { f() } catch (e: Exception) { return true } return false }
+
+test "route model binding: by id or a field, soft-deleted, scoped children, route keys" {
+    setUp()
+    let ada = User.where("email", "ada@example.com").first()
+    let any = new User()
+    assertEq(any.routeKeyName(), "id")
+    assertEq(ada.routeKey(), "${ada.id}")
+    assertEq((any.resolveRouteBinding("${ada.id}", "") as User).name, ada.name)           // by id
+    assertEq((any.resolveRouteBinding(ada.email, "email") as User).id, ada.id)           // {user:email}
+    assertEq(any.resolveRouteBinding("999999", ""), null)                                 // none: a 404
+    assertEq(any.resolveRouteBinding("not-a-number", ""), null)                           // not an id: a 404, not an error
+    assertEq(any.resolveRouteBinding("99999999999999999999", ""), null)                   // too big for an id: the same
+    assertEq(fails(fn() { any.resolveRouteBinding("x", "nope") }), true)                 // no such field: a mistake, said
+    // A soft-deleted post is found only where the route says withTrashed().
+    let post = ada.posts().query().first()
+    let blank = new Post()
+    post.delete()
+    assertEq(blank.resolveRouteBinding("${post.id}", ""), null)
+    assertEq((blank.resolveSoftDeletableRouteBinding("${post.id}", "") as Post).id, post.id)
+    post.restore()
+    // Scoped: the user's own post, through posts(); someone else's is not found.
+    let other = Post.where("userId", "!=", ada.id).first()
+    assertEq((ada.resolveChildRouteBinding("post", "${post.id}", "") as Post).id, post.id)
+    assertEq(ada.resolveChildRouteBinding("post", "${other.id}", ""), null)
+    assertEq((ada.resolveChildRouteBinding("post", post.title, "title") as Post).id, post.id)
+    post.delete()
+    assertEq(ada.resolveChildRouteBinding("post", "${post.id}", ""), null)
+    assertEq((ada.resolveSoftDeletableChildRouteBinding("post", "${post.id}", "") as Post).id, post.id)
+    post.restore()
+    assertEq(fails(fn() { ada.resolveChildRouteBinding("invoice", "1", "") }), true)    // no invoices() relation
+    assertEq("${Naming.camel("line_item")} ${Naming.camel("line-item")} ${Naming.camel("post")}", "lineItem lineItem post")
+    // routeKeyName() changes both ways: finding, and the URL's text.
+    let ranked = Role.create(fields("name", "editor"))
+    assertEq((new SluggedRole().resolveRouteBinding(ranked.name, "") as SluggedRole).id, ranked.id)
+    assertEq(SluggedRole.find(ranked.id).routeKey(), ranked.name)
+}
+
+@Table("roles") class SluggedRole extends Model {
+    public id: long = 0
+    public name: string = ""
+    fn routeKeyName() -> string { return "name" }
+}
+
 test "transactions" {
     setUp()
     let failed = false

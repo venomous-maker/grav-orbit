@@ -6,6 +6,15 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- Route model binding with no code on the model, as in Laravel: `Model` has
+  `routeKeyName()` (the id), `routeKey()`, `resolveRouteBinding(value, field)`,
+  `resolveSoftDeletableRouteBinding`, `resolveChildRouteBinding(child, value,
+  field)` (through the relation named after the parameter in the plural:
+  `{line_item}` uses `lineItems()`) and `resolveSoftDeletableChildRouteBinding`,
+  all overridable. apogee-routing calls them. A route value that cannot be the
+  field's type finds nothing (a 404), not an error.
+- `Naming.camel("line_item")` is `"lineItem"`.
+
 ## 0.3.4 (2026-12-11)
 
 - `Orbit.rememberTotals(seconds)`: `paginate()` remembers the `COUNT(*)` behind
