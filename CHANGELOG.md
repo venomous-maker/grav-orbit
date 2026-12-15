@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.3.5 (2026-12-15)
+
 - Route model binding with no code on the model, as in Laravel: `Model` has
   `routeKeyName()` (the id), `routeKey()`, `resolveRouteBinding(value, field)`,
   `resolveSoftDeletableRouteBinding`, `resolveChildRouteBinding(child, value,
