@@ -377,8 +377,7 @@ namespace orbit {
             let db = DB.connection();
             // (SQLite: put the setting back as it was; it starts off.)
             let wasOn = db.driver() != "sqlite" || Builder.toLong(db.queryValue("PRAGMA foreign_keys")) == 1;
-            Schema.disableForeignKeyConstraints();
-            try { body(); } finally { if (wasOn) { Schema.enableForeignKeyConstraints(); } }
+            db.withSession(fn() { Schema.disableForeignKeyConstraints(); }, body, fn() { if (wasOn) { Schema.enableForeignKeyConstraints(); } });
         }
         static fn disableForeignKeyConstraints() {
             let db = DB.connection();

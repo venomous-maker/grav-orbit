@@ -1004,3 +1004,25 @@ test "rememberTotals: paginate counts once, until a write" {
     Orbit.useQueryCache(null)
     DB.disconnect("totals")
 }
+
+// A migration's lock, and foreign key checks switched off and on again, do not count
+// as changes to the session: a connection the server drops later still reconnects.
+test "a connection that ran migrations reconnects after the server drops it" {
+    let url = env("ORBIT_DB")
+    if (url == "" || Str.startsWith(url, "sqlite")) { return }
+    let db = racer()
+    let admin = racer()
+    let pg = db.driver() == "postgres"
+    if (pg) { (db as PostgresConnection).checkIdleMs = 30 } else { (db as MySqlConnection).checkIdleMs = 30 }
+    DB.useOnThisThread(db)
+    racing(new SlowMigration()).migrate()
+    Schema.withoutForeignKeyConstraints(fn() { db.queryValue("SELECT 1") })
+    if (pg) { admin.queryValue("SELECT pg_terminate_backend(?)", [db.queryValue("SELECT pg_backend_pid()")]) }
+    else { admin.exec("KILL ${db.queryValue("SELECT CONNECTION_ID()")}") }
+    Time.sleepMs(100)
+    assertEq(db.queryValue("SELECT 41 + 1") as long, 42 as long)
+    admin.exec("DROP TABLE IF EXISTS race_migrations")
+    DB.leaveThread()
+    db.close()
+    admin.close()
+}

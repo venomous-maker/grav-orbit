@@ -6,6 +6,17 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- **Migrations on PostgreSQL:** several servers migrating an empty database at once no
+  longer fail with "duplicate key value violates unique constraint": the migrations table
+  is made under the migration lock.
+- Uses grav-db 0.4.1, with its fixes to transactions, insert ids and reconnecting. A
+  connection that ran migrations, or `Schema.withoutForeignKeyConstraints`, still
+  reconnects after the server drops it.
+
+### Requirements
+
+- Needs grav 1.17.0 or later.
+
 ## 0.3.5 (2026-12-15)
 
 - Route model binding with no code on the model, as in Laravel: `Model` has

@@ -20,7 +20,7 @@
 // `<table>_lock` (taken over when its process has died, or after
 // lockStaleSeconds). A unique index on the migration's name backs it up.
 import "std"
-import { Connection } from "grav-db"
+import { Connection, DbError } from "grav-db"
 import "db.grav"
 
 namespace orbit {
@@ -120,7 +120,8 @@ namespace orbit {
         // Each migration, "name: ran (batch n)" or "name: pending".
         fn status() -> Array<string> {
             let db = self.conn();
-            self.prepare(db);
+            try { self.prepare(db); }
+            catch (e: DbError) { self.prepare(db); }   // (a process that migrates made the table just now)
             let done = self.ran(db);
             let out = new Array<string>();
             for (m in self.list) {
@@ -154,12 +155,18 @@ namespace orbit {
         // else null (body skipped).
         private fn exclusive(waitSeconds: int, mustRun: bool, body: fn() -> Array<string>) -> Array<string> {
             let db = self.conn();
-            self.prepare(db);
-            if (!self.lock(db, waitSeconds)) {
+            let locked = false;
+            let out: Array<string> = null;
+            // (the table is made under the lock: PostgreSQL's IF NOT EXISTS does not keep two
+            // sessions from making it at once, and one of them fails)
+            db.withSession(fn() { locked = self.lock(db, waitSeconds); },
+                           fn() { if (locked) { self.prepare(db); out = body(); } },
+                           fn() { if (locked) { self.unlock(db); } });
+            if (!locked) {
                 if (mustRun) { throw new StateError("another process has been migrating for ${waitSeconds} s (the migration lock is held)"); }
                 return null;
             }
-            try { return body(); } finally { self.unlock(db); }
+            return out;
         }
         private fn lockName() -> string { return "orbit:" + self.table; }
         private fn lock(db: Connection, waitSeconds: int) -> bool {
