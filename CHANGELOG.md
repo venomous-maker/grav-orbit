@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.4.0 (2026-12-18)
+
 - **Migrations on PostgreSQL:** several servers migrating an empty database at once no
   longer fail with "duplicate key value violates unique constraint": the migrations table
   is made under the migration lock.
