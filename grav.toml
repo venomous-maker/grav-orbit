@@ -1,7 +1,7 @@
 name = "grav-orbit"
 lib = "src/orbit.grav"
-grav = ">=1.24.0-beta.8"
+grav = ">=1.24.0"
 paths = ["src"]
 
 [dependencies]
-grav-db = "github.com/venomous-maker/grav-db@v0.4.1"
+grav-db = "github.com/venomous-maker/grav-db@v0.5.0"

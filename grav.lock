@@ -1,2 +1,2 @@
 # grav.lock: exact commits of the installed dependencies (generated; commit this file)
-grav-db = { source = "github.com/venomous-maker/grav-db", version = "v0.4.1", commit = "cb99eaace6bf58ba8b378536a20bcd96e6d0dd91" }
+grav-db = { source = "github.com/venomous-maker/grav-db", version = "v0.5.0", commit = "5a27c7cb2290299e3a0e06619d5615eccc295d00" }
