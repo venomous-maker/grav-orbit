@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.5.0 (2026-12-29)
+
 ### Added
 
 - **Lists one by one.** Beside the forms that take an `Array`, which are unchanged:
