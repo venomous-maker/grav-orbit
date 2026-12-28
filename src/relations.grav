@@ -119,6 +119,26 @@ namespace orbit {
             if (!(r is Relation)) { throw new ValueError(map.info.simpleName() + "." + name + "() is not a relation"); }
             return r as Relation;
         }
+        // eagerLoad for one of a query's with() paths: a level an earlier path of the query
+        // loaded is kept and gone through, not read again (reading it again would lose what
+        // that path loaded below it, and its constraint). `models` are fresh from the query.
+        static fn eagerPath(models: Array<Model>, path: string, f: fn(Builder), cacheMs: long) {
+            if (models.isEmpty()) { return; }
+            let dot = Str.indexOf(path, ".");
+            let first = dot > 0 ? path[..dot] : path;
+            let names = models[0].__nm;
+            if (names == null || !names.containsKey(first) || (dot <= 0 && f != null)) { Relation.eagerLoad(models, path, f, cacheMs); return; }
+            if (dot <= 0) { return; }
+            let key = names[first];
+            let byClass = new HashMap<string, Array<Model>>();                  // (a morphTo's objects are of several)
+            for (m in models) {
+                let v = m.__loaded().getOr(key, null);
+                if (v == null) { continue; }
+                if (v is Model) { Relation.group::<Model>(byClass, ClassInfo.of(v).name, v as Model); continue; }
+                for (x in ClassInfo.listItems(v)) { Relation.group::<Model>(byClass, ClassInfo.of(x).name, x as Model); }
+            }
+            for (group in byClass.values()) { Relation.eagerPath(group, path[dot + 1..], f, cacheMs); }
+        }
         // Loads `path` ("posts", "posts.comments") for all of `models` (one query a level).
         static fn eagerLoad(models: Array<Model>, path: string, f: fn(Builder) = null, cacheMs: long = -1) {
             if (models.isEmpty()) { return; }

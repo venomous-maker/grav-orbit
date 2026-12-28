@@ -971,7 +971,7 @@ namespace orbit {
             if (out.size() > 1 && LazyLoads.watching()) { for (o in out) { if (o is Model) { (o as Model).__batch = out.size(); } } }
             if (!self.__rare.withs.isEmpty() && !out.isEmpty()) {
                 let models = Relation.models::<T>(out);
-                for (i, w in self.__rare.withs) { Relation.eagerLoad(models, w, self.__rare.withFns[i], self.__cacheMs); }
+                for (i, w in self.__rare.withs) { Relation.eagerPath(models, w, self.__rare.withFns[i], self.__cacheMs); }
             }
             return out;
         }
