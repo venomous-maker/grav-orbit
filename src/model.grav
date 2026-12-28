@@ -55,10 +55,14 @@ namespace orbit {
             return obj;
         }
         // Where each of the class's fields is among `columns` (-1: not there), found
-        // once for a whole result instead of by name in every row.
+        // once for a whole result instead of by name in every row. The table's own
+        // columns come in the fields' order: each is then found at once.
         static fn positions(map: TableMap, columns: Array<string>) -> Array<int> {
             let at = new Array<int>();
+            at.reserve(map.fields.size());
+            let inOrder = 0;
             for (m in map.fields) {
+                if (inOrder == m.index && inOrder < columns.size() && columns[inOrder] == m.column) { at.push(inOrder); inOrder += 1; continue; }
                 let p = -1;
                 for (i, c in columns) { if (c == m.column) { p = i; break; } }
                 at.push(p);
@@ -69,7 +73,7 @@ namespace orbit {
         static fn read(obj: any, map: TableMap, row: Row, at: Array<int> = null) {
             let pos = at == null ? Persister.positions(map, row.columns()) : at;
             let model: Model = obj is Model ? obj as Model : null;
-            let orig: Array<any> = model == null ? null : new Array<any>();
+            let orig: Array<any> = model == null ? null : new Array<any>(map.fields.size());
             for (m in map.fields) {
                 let p = pos[m.index];
                 if (p < 0) {
@@ -96,7 +100,7 @@ namespace orbit {
         // Remembers `obj`'s field values as its row has them (for isDirty and saves of the changes only).
         static fn snapshot(obj: any, map: TableMap) {
             if (!(obj is Model)) { return; }
-            let orig = new Array<any>();
+            let orig = new Array<any>(map.fields.size());
             for (m in map.fields) { orig.push(m.columnValue(obj)); }   // (a cast field as its column has it: changes in place show)
             (obj as Model).__orig = orig;
         }
@@ -195,20 +199,14 @@ namespace orbit {
             }
         }
         static fn insert(obj: any, map: TableMap, db: Connection) {
-            let cols = new Array<string>();
-            let marks = new Array<string>();
-            let args = new Array<any>();
+            let args = new Array<any>(map.fields.size());
             let numbered = map.id != null && map.id.auto && Persister.isNew(obj, map);
             for (m in map.fields) {
                 if (numbered && m.isId) { continue; }
-                cols.push(db.quote(m.column));
-                marks.push("?");
                 args.push(m.columnValue(obj));
             }
-            let sql = "INSERT INTO " + db.quote(map.table) +
-                (cols.isEmpty() ? (db.driver() == "mysql" ? " () VALUES ()" : " DEFAULT VALUES") : " (" + Str.join(cols, ", ") + ") VALUES (" + Str.join(marks, ", ") + ")");
+            let sql = map.insertSql(db, numbered);
             if (numbered) {
-                if (db.driver() == "postgres") { sql = sql + " RETURNING " + db.quote(map.id.column); }
                 map.id.field.set(obj, Sql.insert(db, DB.nameFor(db), sql, args, map.table));
             } else {
                 Sql.execute(db, DB.nameFor(db), sql, args, map.table);
@@ -285,8 +283,7 @@ namespace orbit {
                 if (model.__ex != null) { for ((k, x) in model.__ex) { out.put(k, x); } }
                 if (model.__nm != null) {
                     for ((k, key) in model.__nm) {
-                        let v = model.__loaded().getOr(key + "#models", model.__loaded().getOr(key, null));   // (a list as Array<Model>)
-                        out.put(k, Persister.plain(v));
+                        out.put(k, Persister.plain(model.__loaded().getOr(key, null)));
                     }
                 }
             }
@@ -296,12 +293,80 @@ namespace orbit {
         static fn plain(v: any) -> any {
             if (v == null) { return null; }
             if (v is Model) { let m = v as Model; return Persister.toMap(m, TableMap.of(ClassInfo.of(m))); }
-            if (v is Array<Model>) {
-                let out = new Array<any>();
-                for (x in v as Array<Model>) { out.push(Persister.plain(x)); }
-                return out;
+            let items = ClassInfo.listItems(v);                      // (an Array<Post>, whatever the class)
+            if (items == null) { return v; }
+            let out = new Array<any>(items.size());
+            for (x in items) { out.push(Persister.plain(x)); }
+            return out;
+        }
+        // The JSON of toMap(obj, map), written straight into `sb`: no map and no
+        // JsonValues in between. (What it cannot write in place, a getter added with
+        // append() or a name used twice, goes through toMap.)
+        static fn writeJson(sb: StringBuilder, obj: any, map: TableMap) {
+            let model: Model = obj is Model ? obj as Model : null;
+            if (model != null && !Persister.writable(model, map)) { sb.append(Persister.json(Persister.toMap(obj, map)).toJson()); return; }
+            let hide: Array<string> = model == null ? null : model.__hd;
+            let sep = "{";
+            for (m in map.fields) {
+                if (m.hidden || (hide != null && hide.contains(m.field.name))) { continue; }
+                sb.append(sep).append(m.jsonKey);
+                Persister.writeValue(sb, m.field.get(obj));
+                sep = ",";
             }
-            return v;
+            for (p in map.appends) {
+                if (p.has("Hidden") || (hide != null && hide.contains(p.name))) { continue; }
+                sb.append(sep).append(Json.quote(p.name)).append(":");
+                Persister.writeValue(sb, p.get(obj));
+                sep = ",";
+            }
+            if (model != null && model.__ex != null) {
+                for ((k, x) in model.__ex) { sb.append(sep).append(Json.quote(k)).append(":"); Persister.writeValue(sb, x); sep = ","; }
+            }
+            if (model != null && model.__nm != null) {
+                for ((k, key) in model.__nm) {
+                    sb.append(sep).append(Json.quote(k)).append(":");
+                    Persister.writeLoaded(sb, model.__loaded().getOr(key, null));
+                    sep = ",";
+                }
+            }
+            sb.append(sep == "{" ? "{}" : "}");
+        }
+        // Whether writeJson can write `model` in place: nothing shown by makeVisible or
+        // append, and no extra column or relation under a name already written.
+        private static fn writable(model: Model, map: TableMap) -> bool {
+            if (model.__sh != null && !model.__sh.isEmpty()) { return false; }
+            if (model.__ex != null) { for (k in model.__ex.keys()) { if (map.writesName(k)) { return false; } } }
+            if (model.__nm != null) {
+                for (k in model.__nm.keys()) { if (map.writesName(k) || (model.__ex != null && model.__ex.containsKey(k))) { return false; } }
+            }
+            return true;
+        }
+        // A loaded relation: a model, a list of them, or null.
+        private static fn writeLoaded(sb: StringBuilder, v: any) {
+            if (v is Model) { let m = v as Model; Persister.writeJson(sb, m, m.__map()); return; }
+            let items = v == null ? null : ClassInfo.listItems(v);
+            if (items == null) { Persister.writeValue(sb, v); return; }
+            sb.append("[");
+            let map: TableMap = null;                                  // (usually one class: looked up once)
+            let info: ClassInfo = null;
+            for (i, x in items) {
+                if (i > 0) { sb.append(","); }
+                if (!(x is Model)) { Persister.writeLoaded(sb, x); continue; }
+                let c = ClassInfo.of(x);
+                if (map == null || c != info) { info = c; map = TableMap.of(c); }
+                Persister.writeJson(sb, x, map);
+            }
+            sb.append("]");
+        }
+        // One value, as json() has it.
+        private static fn writeValue(sb: StringBuilder, v: any) {
+            if (v == null) { sb.append("null"); }
+            else if (v is string) { sb.append(Json.quote(v as string)); }
+            else if (v is long) { sb.appendInt(v as long); }
+            else if (v is int) { sb.appendInt((v as int) as long); }
+            else if (v is bool) { sb.append((v as bool) ? "true" : "false"); }
+            else if (v is DateTime) { sb.append(Json.quote((v as DateTime).iso())); }
+            else { sb.append(Persister.json(v).toJson()); }
         }
         // A value as JSON.
         static fn json(v: any) -> JsonValue {
@@ -699,9 +764,10 @@ namespace orbit {
         fn push() -> Self {
             self.save();
             for (key in self.__names().values()) {
-                let v = self.__loaded().getOr(key + "#models", self.__loaded().getOr(key, null));
-                if (v is Model) { (v as Model).push(); }
-                else if (v is Array<Model>) { for (m in v as Array<Model>) { m.push(); } }
+                let v = self.__loaded().getOr(key, null);
+                if (v is Model) { (v as Model).push(); continue; }
+                let items = v == null ? null : ClassInfo.listItems(v);
+                if (items != null) { for (m in items) { if (m is Model) { (m as Model).push(); } } }
             }
             return self;
         }
@@ -735,7 +801,13 @@ namespace orbit {
             for (n in names) { all.remove(n); }
             return all;
         }
-        fn toJson() -> string { return Persister.json(self.toMap()).toJson(); }
+        fn toJson() -> string {
+            let map = self.__map();
+            if (map.ownToMap) { return Persister.json(self.toMap()).toJson(); }   // (the class has a toMap() of its own)
+            let sb = new StringBuilder();
+            Persister.writeJson(sb, self, map);
+            return sb.toString();
+        }
 
         // ── relations (return them from methods: see relations.grav) ────────────
         // The T objects whose `foreignKey` (default: this class's name, snake_case, + "_id") is this one's id.
@@ -775,12 +847,9 @@ namespace orbit {
         fn afterDelete() {}
 
         // (Internals.)
-        // Keeps a loaded list also as models, for toMap and toJson (an Array<Post> is not an Array<Model>).
-        fn __keepList(key: string, models: Array<Model>) { self.__loaded().put(key + "#models", models); }
         // Forgets a loaded relation (it changed): its values and the names it was loaded under.
         fn __forget(key: string) {
             self.__loaded().remove(key);
-            self.__loaded().remove(key + "#models");
             let gone = new Array<string>();
             for ((n, k) in self.__names()) { if (k == key) { gone.push(n); } }
             for (n in gone) { self.__names().remove(n); }

@@ -20,6 +20,28 @@ import "relations.grav"
 
 namespace orbit {
 
+    // The clauses most queries do not have, kept apart so that a query without
+    // them allocates none of their lists (see Builder.__rare).
+    class RareClauses {
+        public joins: Array<string> = new Array<string>()
+        public groups: Array<string> = new Array<string>()
+        public havings: Array<string> = new Array<string>()
+        public havingArgs: Array<any> = new Array<any>()
+        public selectArgs: Array<any> = new Array<any>()
+        public extraSelects: Array<string> = new Array<string>()         // (withCount: after the columns)
+        public withs: Array<string> = new Array<string>()
+        public withFns: Array<fn(Builder)> = new Array<fn(Builder)>()    // (with's constraints, parallel; null for none)
+        // union / unionAll: queries whose rows are added to this one's.
+        public unionParts: Array<Builder> = new Array<Builder>()
+        public unionAlls: Array<bool> = new Array<bool>()
+        // Global scopes (behaviors' apply), by name: their conditions and arguments.
+        public scopeNames: Array<string> = new Array<string>()
+        public scopeSqls: Array<string> = new Array<string>()
+        public scopeArgs: Array<Array<any>> = new Array<Array<any>>()
+        // What a query without any reads: never written to (Builder.more makes its own).
+        public static none: RareClauses = new RareClauses()
+    }
+
     // The clauses of a query, shared by Query<T> and TableQuery (see the top of
     // this file). Each method adds to the query and returns it.
     class Builder {
@@ -34,14 +56,9 @@ namespace orbit {
         private ops: Array<string> = new Array<string>()
         private args: Array<any> = new Array<any>()
         private selects: Array<string> = new Array<string>()
-        private selectArgs: Array<any> = new Array<any>()
-        private extraSelects: Array<string> = new Array<string>()   // (withCount: after the columns)
         private distinctRows: bool = false
-        private joinSql: Array<string> = new Array<string>()
-        private groups: Array<string> = new Array<string>()
-        private havings: Array<string> = new Array<string>()
-        private havingOps: Array<string> = new Array<string>()
-        private havingArgs: Array<any> = new Array<any>()
+        // Joins, groups, havings, eager loads, unions and global scopes: read here, written through more().
+        public __rare: RareClauses = RareClauses.none
         private orders: Array<string> = new Array<string>()
         private lim: long = -1
         // chunkById's cursor: `column > value` after the other conditions.
@@ -49,15 +66,6 @@ namespace orbit {
         private cursorVal: any = null
         private off: long = -1
         private lockMode: string = ""                              // "update" or "share"
-        public __withs: Array<string> = new Array<string>()
-        public __withFns: Array<fn(Builder)> = new Array<fn(Builder)>()   // (with's constraints, parallel; null for none)
-        // union / unionAll: queries whose rows are added to this one's.
-        private unionParts: Array<Builder> = new Array<Builder>()
-        private unionAlls: Array<bool> = new Array<bool>()
-        // Global scopes (behaviors' apply), by name: their conditions and arguments.
-        private scopeNames: Array<string> = new Array<string>()
-        private scopeSqls: Array<string> = new Array<string>()
-        private scopeArgs: Array<Array<any>> = new Array<Array<any>>()
         // selectRaw's `expr AS alias` pairs: having("alias", ...) puts the expression
         // back, since PostgreSQL takes no aliases in HAVING.
         private aliases: HashMap<string, string> = null   // (made by the first selectRaw alias)
@@ -71,6 +79,11 @@ namespace orbit {
             self.__table = table;
             self.__alias = table;
             self.__db = db;
+        }
+        // This query's own rare clauses, to add to.
+        private fn more() -> RareClauses {
+            if (self.__rare == RareClauses.none) { self.__rare = new RareClauses(); }
+            return self.__rare;
         }
 
         // Runs on `db` instead of the default connection.
@@ -208,22 +221,22 @@ namespace orbit {
         fn withExists(relation: string) -> Self {
             let inner = self.relationExistence(relation);
             let test = "EXISTS (" + inner.__subSql("1") + ")";
-            self.extraSelects.push("CASE WHEN " + test + " THEN 1 ELSE 0 END AS " + self.q(Naming.snake(relation) + "_exists"));   // (1 or 0 on every database)
-            for (a in inner.__bindings()) { self.selectArgs.push(a); }
+            self.more().extraSelects.push("CASE WHEN " + test + " THEN 1 ELSE 0 END AS " + self.q(Naming.snake(relation) + "_exists"));   // (1 or 0 on every database)
+            for (a in inner.__bindings()) { self.more().selectArgs.push(a); }
             return self;
         }
         private fn withAggregate(relation: string, agg: string, name: string, word: string) -> Self {
             let inner = self.relationExistence(relation);
-            self.extraSelects.push("(" + inner.__subSql(agg + "(" + inner.col(name) + ")") + ") AS " +
+            self.more().extraSelects.push("(" + inner.__subSql(agg + "(" + inner.col(name) + ")") + ") AS " +
                 self.q(Naming.snake(relation) + "_" + word + "_" + Naming.snake(name)));
-            for (a in inner.__bindings()) { self.selectArgs.push(a); }
+            for (a in inner.__bindings()) { self.more().selectArgs.push(a); }
             return self;
         }
         // Loads `relation` (one query for all the rows; "posts.comments" loads both) with the results.
-        fn with(relation: string) -> Self { self.__withs.push(relation); self.__withFns.push(null); return self; }
-        fn with(relations: Array<string>) -> Self { for (r in relations) { self.__withs.push(r); self.__withFns.push(null); } return self; }
+        fn with(relation: string) -> Self { return self.with(relation, null); }
+        fn with(relations: Array<string>) -> Self { for (r in relations) { self.with(r, null); } return self; }
         // Loads `relation` narrowed by `f` (its last part: with("posts.comments", f) narrows the comments).
-        fn with(relation: string, f: fn(Builder)) -> Self { self.__withs.push(relation); self.__withFns.push(f); return self; }
+        fn with(relation: string, f: fn(Builder)) -> Self { let m = self.more(); m.withs.push(relation); m.withFns.push(f); return self; }
         // whereHas and with, with the same condition: the rows that have matches, and just those matches loaded.
         fn withWhereHas(relation: string, f: fn(Builder)) -> Self { self.whereHas(relation, f); return self.with(relation, f); }
         // Rows whose polymorphic `relation` (a morphTo) points at one of `types` (morph names) matching `f`.
@@ -236,8 +249,8 @@ namespace orbit {
         fn withCount(relation: string, f: fn(Builder)) -> Self {
             let inner = self.relationExistence(relation);
             if (f != null) { f(inner); }
-            self.extraSelects.push("(" + inner.__subSql("COUNT(*)") + ") AS " + self.q(Naming.snake(relation) + "_count"));
-            for (a in inner.__bindings()) { self.selectArgs.push(a); }
+            self.more().extraSelects.push("(" + inner.__subSql("COUNT(*)") + ") AS " + self.q(Naming.snake(relation) + "_count"));
+            for (a in inner.__bindings()) { self.more().selectArgs.push(a); }
             return self;
         }
 
@@ -245,13 +258,13 @@ namespace orbit {
         fn withTrashed() -> Self { self.__trashed = 1; return self; }
         // Without the global scope of behavior `name` (or of all of them).
         fn withoutScope(name: string) -> Self {
-            for (i in 0..self.scopeNames.size()) {
-                if (self.scopeNames[i] == name) { self.scopeSqls[i] = ""; self.scopeArgs[i] = new Array<any>(); }
+            for (i in 0..self.__rare.scopeNames.size()) {
+                if (self.__rare.scopeNames[i] == name) { self.__rare.scopeSqls[i] = ""; self.__rare.scopeArgs[i] = new Array<any>(); }
             }
             return self;
         }
         fn withoutScopes() -> Self {
-            for (i in 0..self.scopeNames.size()) { self.scopeSqls[i] = ""; self.scopeArgs[i] = new Array<any>(); }
+            for (i in 0..self.__rare.scopeNames.size()) { self.__rare.scopeSqls[i] = ""; self.__rare.scopeArgs[i] = new Array<any>(); }
             return self;
         }
         // Adds the global scopes of the model's behaviors (Query and relation subqueries do).
@@ -264,9 +277,9 @@ namespace orbit {
                 inner.__trashed = 1;
                 u.behavior.apply(inner, self.__map, u.decorator);
                 if (inner.conds.isEmpty()) { continue; }
-                self.scopeNames.push(u.name);
-                self.scopeSqls.push("(" + inner.whereSql(false)[7..] + ")");
-                self.scopeArgs.push(inner.args);
+                self.more().scopeNames.push(u.name);
+                self.more().scopeSqls.push("(" + inner.whereSql(false)[7..] + ")");
+                self.more().scopeArgs.push(inner.args);
             }
         }
         fn onlyTrashed() -> Self { self.__trashed = 2; return self; }
@@ -293,39 +306,37 @@ namespace orbit {
                     start = i + 1;
                 }
             }
-            for (a in args) { self.selectArgs.push(a); }
+            for (a in args) { self.more().selectArgs.push(a); }
             return self;
         }
         fn distinct() -> Self { self.distinctRows = true; return self; }
         // A subquery's value as one more column, `alias` (read with extra(alias)):
         //   User.query().selectSub(Post.query().select(["title"]).whereColumn("posts.user_id", "=", "users.id").latest().limit(1), "last_post")
         fn selectSub(sub: Builder, alias: string) -> Self {
-            self.extraSelects.push("(" + sub.__sql("") + ") AS " + self.q(Builder.ident(alias)));
-            for (a in sub.__bindings()) { self.selectArgs.push(a); }
+            self.more().extraSelects.push("(" + sub.__sql("") + ") AS " + self.q(Builder.ident(alias)));
+            for (a in sub.__bindings()) { self.more().selectArgs.push(a); }
             return self;
         }
         // Adds the rows of `other` (the same columns), without duplicates (unionAll: with them).
         // This query's order, limit and offset apply to all of them; other's own are left out.
-        fn union(other: Builder) -> Self { self.unionParts.push(other); self.unionAlls.push(false); return self; }
-        fn unionAll(other: Builder) -> Self { self.unionParts.push(other); self.unionAlls.push(true); return self; }
+        fn union(other: Builder) -> Self { let m = self.more(); m.unionParts.push(other); m.unionAlls.push(false); return self; }
+        fn unionAll(other: Builder) -> Self { let m = self.more(); m.unionParts.push(other); m.unionAlls.push(true); return self; }
         // INNER JOIN `table` ON first op second (`join("posts", "users.id", "=", "posts.user_id")`).
         fn join(table: string, first: string, op: string, second: string) -> Self { return self.joinWith("INNER", table, first, op, second); }
         fn leftJoin(table: string, first: string, op: string, second: string) -> Self { return self.joinWith("LEFT", table, first, op, second); }
         fn rightJoin(table: string, first: string, op: string, second: string) -> Self { return self.joinWith("RIGHT", table, first, op, second); }
-        fn groupBy(name: string) -> Self { self.groups.push(self.col(name)); return self; }
+        fn groupBy(name: string) -> Self { self.more().groups.push(self.col(name)); return self; }
         // `having("total", ">", 10)` (a selected alias or a field), or havingRaw for an expression.
         fn having(name: string, op: string, value: any) -> Self {
             let lhs = self.__map != null && self.__map.find(name) != null ? self.col(name)
             : self.aliases != null && self.aliases.containsKey(name) ? self.aliases[name] : self.q(Builder.ident(name));
-            self.havingOps.push(" AND ");
-            self.havings.push(lhs + " " + Builder.operator(op) + " ?");
-            self.havingArgs.push(value);
+            self.more().havings.push(lhs + " " + Builder.operator(op) + " ?");
+            self.more().havingArgs.push(value);
             return self;
         }
         fn havingRaw(sql: string, args: Array<any> = new Array<any>()) -> Self {
-            self.havingOps.push(" AND ");
-            self.havings.push("(" + sql + ")");
-            for (a in args) { self.havingArgs.push(a); }
+            self.more().havings.push("(" + sql + ")");
+            for (a in args) { self.more().havingArgs.push(a); }
             return self;
         }
 
@@ -547,34 +558,32 @@ namespace orbit {
         }
         fn __write(db: Connection, sql: string, args: Array<any>) -> long { return Sql.execute(db, self.__name(), sql, args, self.__table); }
         fn __bindings() -> Array<any> {
-            let all = new Array<any>();
-            for (a in self.selectArgs) { all.push(a); }
-            for (a in self.whereArgs()) { all.push(a); }
-            for (a in self.havingArgs) { all.push(a); }
-            for (u in self.unionParts) { for (a in u.__coreBindings()) { all.push(a); } }
+            let all = self.__coreBindings();
+            for (u in self.__rare.unionParts) { for (a in u.__coreBindings()) { all.push(a); } }
             return all;
         }
         // (A union part's: the columns', conditions' and havings' arguments.)
         fn __coreBindings() -> Array<any> {
+            if (self.__rare.selectArgs.isEmpty() && self.__rare.havingArgs.isEmpty()) { return self.whereArgs(); }
             let all = new Array<any>();
-            for (a in self.selectArgs) { all.push(a); }
+            for (a in self.__rare.selectArgs) { all.push(a); }
             for (a in self.whereArgs()) { all.push(a); }
-            for (a in self.havingArgs) { all.push(a); }
+            for (a in self.__rare.havingArgs) { all.push(a); }
             return all;
         }
         // SELECT `what` (its columns when "") FROM ... with every clause.
         fn __sql(what: string) -> string {
             let db = self.conn();
             let sb = new StringBuilder();
-            if (!self.unionParts.isEmpty() && what == "") {
+            if (!self.__rare.unionParts.isEmpty() && what == "") {
                 // (base) UNION (others): as a derived table, so the order and limit cover them all
                 sb.append("SELECT * FROM (");
-                sb.append(self.__coreSql(""));
-                for (i, u in self.unionParts) { sb.append(self.unionAlls[i] ? " UNION ALL " : " UNION "); sb.append(u.__coreSql("")); }
+                self.__coreTo(sb, "");
+                for (i, u in self.__rare.unionParts) { sb.append(self.__rare.unionAlls[i] ? " UNION ALL " : " UNION "); u.__coreTo(sb, ""); }
                 sb.append(") AS ");
                 sb.append(db.quote(self.__alias));
             } else {
-                sb.append(self.__coreSql(what));
+                self.__coreTo(sb, what);
             }
             if (!self.orders.isEmpty() && !Str.startsWith(what, "COUNT(") ) { sb.append(" ORDER BY "); sb.append(Str.join(self.orders, ", ")); }
             if (self.lim >= 0) { sb.append(" LIMIT ${self.lim}"); }
@@ -591,23 +600,21 @@ namespace orbit {
             return sb.toString();
         }
         // SELECT ... FROM ... WHERE ... GROUP BY ... HAVING ... (no order, paging or unions).
-        fn __coreSql(what: string) -> string {
+        fn __coreTo(sb: StringBuilder, what: string) {
             let db = self.conn();
-            let sb = new StringBuilder();
             sb.append(self.distinctRows ? "SELECT DISTINCT " : "SELECT ");
             if (what != "") { sb.append(what); }
             else {
                 sb.append(!self.selects.isEmpty() ? Str.join(self.selects, ", ") : db.quote(self.__alias) + ".*");
-                for (x in self.extraSelects) { sb.append(", "); sb.append(x); }
+                for (x in self.__rare.extraSelects) { sb.append(", "); sb.append(x); }
             }
             sb.append(self.fromSql());
             sb.append(self.whereSql(true));
-            if (!self.groups.isEmpty()) { sb.append(" GROUP BY "); sb.append(Str.join(self.groups, ", ")); }
-            if (!self.havings.isEmpty()) {
+            if (!self.__rare.groups.isEmpty()) { sb.append(" GROUP BY "); sb.append(Str.join(self.__rare.groups, ", ")); }
+            if (!self.__rare.havings.isEmpty()) {
                 sb.append(" HAVING ");
-                for (i, h in self.havings) { if (i > 0) { sb.append(self.havingOps[i]); } sb.append(h); }
+                for (i, h in self.__rare.havings) { if (i > 0) { sb.append(" AND "); } sb.append(h); }
             }
-            return sb.toString();
         }
         // A subquery: SELECT `what` FROM ... WHERE ... (no order or paging).
         fn __subSql(what: string) -> string { return "SELECT " + what + self.fromSql() + self.whereSql(true); }
@@ -620,8 +627,9 @@ namespace orbit {
         // The arguments of the WHERE clause: the conditions', then the scopes'.
         fn whereArgs() -> Array<any> {
             let all = new Array<any>();
+            all.reserve(self.args.size() + 1);
             for (a in self.args) { all.push(a); }
-            for (sa in self.scopeArgs) { for (a in sa) { all.push(a); } }
+            for (sa in self.__rare.scopeArgs) { for (a in sa) { all.push(a); } }
             if (self.cursorCol != "" && self.cursorVal != null) { all.push(self.cursorVal); }
             return all;
         }
@@ -669,17 +677,21 @@ namespace orbit {
         }
         private fn fromSql() -> string {
             let from = " FROM " + self.q(self.__table) + (self.__alias != self.__table ? " AS " + self.q(self.__alias) : "");
-            return self.joinSql.isEmpty() ? from : from + " " + Str.join(self.joinSql, " ");
+            return self.__rare.joins.isEmpty() ? from : from + " " + Str.join(self.__rare.joins, " ");
         }
         // " WHERE ..." for the conditions (and the soft-delete one when `scoped`), or "".
         private fn whereSql(scoped: bool) -> string {
-            let parts = new StringBuilder();
-            for (i, c in self.conds) {
-                if (i > 0) { parts.append(self.ops[i]); }
-                parts.append(c);
+            let body = "";
+            if (self.conds.size() == 1) { body = self.conds[0]; }
+            else if (!self.conds.isEmpty()) {
+                let parts = new StringBuilder();
+                for (i, c in self.conds) {
+                    if (i > 0) { parts.append(self.ops[i]); }
+                    parts.append(c);
+                }
+                body = parts.toString();
             }
-            let body = parts.toString();
-            for (sq in self.scopeSqls) { if (sq != "") { body = body == "" ? sq : "(" + body + ") AND " + sq; } }
+            for (sq in self.__rare.scopeSqls) { if (sq != "") { body = body == "" ? sq : "(" + body + ") AND " + sq; } }
             if (self.cursorCol != "" && self.cursorVal != null) {
                 let c = self.cursorCol + " > ?";
                 body = body == "" ? c : "(" + body + ") AND " + c;
@@ -804,7 +816,7 @@ namespace orbit {
             return d == "sqlite" ? "CAST(strftime('%Y', " + c + ") AS INTEGER)" : "EXTRACT(YEAR FROM " + c + ")";
         }
         private fn joinWith(kind: string, table: string, first: string, op: string, second: string) -> Self {
-            self.joinSql.push(kind + " JOIN " + self.q(Builder.ident(table)) + " ON " + self.col(first) + " " + Builder.operator(op) + " " + self.col(second));
+            self.more().joins.push(kind + " JOIN " + self.q(Builder.ident(table)) + " ON " + self.col(first) + " " + Builder.operator(op) + " " + self.col(second));
             return self;
         }
         private fn bump(name: string, by: long) -> long {
@@ -821,7 +833,7 @@ namespace orbit {
             return self.__write(db, "UPDATE " + db.quote(self.__table) + " SET " + sets + self.whereSql(true), a);
         }
         private fn aggregate(expr: string) -> any {
-            if (!self.groups.isEmpty() || self.distinctRows || !self.unionParts.isEmpty()) {
+            if (!self.__rare.groups.isEmpty() || self.distinctRows || !self.__rare.unionParts.isEmpty()) {
                 let inner = self.__sql("");
                 return self.__readValue("SELECT " + Str.replace(expr, self.q(self.__alias) + ".", "") + " FROM (" + inner + ") AS " + self.q("__orbit_agg"), self.__bindings());
             }
@@ -860,6 +872,7 @@ namespace orbit {
 
         // A comparison operator, checked (=, !=, <>, <, <=, >, >=, like, not like, ilike).
         static fn operator(op: string) -> string {
+            if (op == "=" || op == ">" || op == "<" || op == ">=" || op == "<=" || op == "!=") { return op; }
             let o = Str.lower(Str.trim(op));
             if (o == "=" || o == "!=" || o == "<>" || o == "<" || o == "<=" || o == ">" || o == ">=") { return o; }
             if (o == "like" || o == "not like" || o == "ilike") { return Str.upper(o); }
@@ -920,14 +933,13 @@ namespace orbit {
             let rows = self.__read(self.__sql(""), self.__bindings());
             let out = new Array<T>();
             out.reserve(rows.size());
-            let extras = self.extraColumns(rows.columns);
             let at = Persister.positions(self.__map, rows.columns);       // (once, not per row)
+            let extras = self.extraColumns(rows.columns, at);
             for (row in rows) { out.push(self.hydrate(row, extras, at) as T); }
             if (out.size() > 1 && LazyLoads.watching()) { for (o in out) { if (o is Model) { (o as Model).__batch = out.size(); } } }
-            if (self.__withs.size() > 0 && out.size() > 0) {
-                let models = new Array<Model>();
-                for (o in out) { models.push(o as Model); }
-                for (i, w in self.__withs) { Relation.eagerLoad(models, w, self.__withFns[i], self.__cacheMs); }
+            if (!self.__rare.withs.isEmpty() && !out.isEmpty()) {
+                let models = Relation.models::<T>(out);
+                for (i, w in self.__rare.withs) { Relation.eagerLoad(models, w, self.__rare.withFns[i], self.__cacheMs); }
             }
             return out;
         }
@@ -1015,7 +1027,7 @@ namespace orbit {
                 if (ready.size() == 0) {
                     ready.push(true);
                     for (p in Persister.positions(self.__map, row.columns())) { at.push(p); }
-                    for (c in self.extraColumns(row.columns())) { extras.push(c); }
+                    for (c in self.extraColumns(row.columns(), at)) { extras.push(c); }
                 }
                 f(self.hydrate(row, extras, at) as T);
             });
@@ -1087,8 +1099,14 @@ namespace orbit {
             Persister.fill(obj, self.__map, values, true);
             return obj;
         }
-        private fn extraColumns(cols: Array<string>) -> Array<string> {
+        // The columns that are no field's; `at` is Persister.positions of the same columns.
+        private fn extraColumns(cols: Array<string>, at: Array<int>) -> Array<string> {
             let out = new Array<string>();
+            if (cols.size() == at.size()) {                            // (the table's own columns, in order: none)
+                let i = 0;
+                while (i < at.size() && at[i] == i) { i += 1; }
+                if (i == at.size()) { return out; }
+            }
             for (c in cols) { if (self.__map.find(c) == null) { out.push(c); } }
             return out;
         }

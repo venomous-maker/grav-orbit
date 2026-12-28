@@ -107,7 +107,7 @@ namespace orbit {
         // The relation `name` of `map`'s class (its method of that name, called on a blank object).
         // The objects of a typed list, as models.
         static fn models<T>(list: Array<T>) -> Array<Model> {
-            let out = new Array<Model>();
+            let out = new Array<Model>(list.size());
             for (x in list) { out.push(x as Model); }
             return out;
         }
@@ -134,7 +134,22 @@ namespace orbit {
             if (rest == "") { rel.constraint = f; } else { rel.nestedConstraint = f; }
             rel.cacheMs = cacheMs;
             rel.eager(models, rest);
-            for (x in models) { x.__names().put(first, rel.key()); }
+            let key = rel.key();                                       // (one string, shared by all of them)
+            for (x in models) { x.__names().put(first, key); }
+        }
+        // Adds `x` to the list of `groups` its key `v` names.
+        static fn group<T>(groups: HashMap<string, Array<T>>, v: any, x: T) {
+            let k = "${v}";
+            let list = groups.getOr(k, null);
+            if (list == null) { list = new Array<T>(); groups.put(k, list); }
+            list.push(x);
+        }
+        // Keeps each parent's list (an empty one when it has none) as its relation `key`.
+        static fn keepGroups<T>(parents: Array<Model>, by: FieldMap, key: string, groups: HashMap<string, Array<T>>) {
+            for (p in parents) {
+                let mine = groups.getOr("${by.field.get(p)}", null);
+                p.__loaded().put(key, mine == null ? new Array<T>() : mine);
+            }
         }
         // The distinct non-null values of `f` in `objs` (keys to look up with IN).
         static fn keysOf(objs: Array<Model>, f: FieldMap) -> Array<any> {
@@ -190,7 +205,7 @@ namespace orbit {
 
         constructor(parent: Model, foreignKey: string, localKey: string) {
             super(parent, reflect(T));
-            let fk = foreignKey != "" ? foreignKey : Naming.snake(self.parentMap.info.simpleName()) + "_id";
+            let fk = foreignKey != "" ? foreignKey : self.parentMap.snakeName + "_id";
             self.foreignKey = Relation.field(self.relatedMap, fk, "the foreign key of " + self.parentMap.info.simpleName() + "'s hasMany");
             self.localKey = localKey != "" ? Relation.field(self.parentMap, localKey, "a local key") : self.parentMap.requireId();
         }
@@ -278,11 +293,9 @@ namespace orbit {
             self.prepare(q, nested);
             let groups = new HashMap<string, Array<T>>();
             for (kid in q.get()) {
-                let k = "${self.foreignKey.field.get(kid)}";
-                if (!groups.containsKey(k)) { groups.put(k, new Array<T>()); }
-                groups[k].push(kid);
+                Relation.group::<T>(groups, self.foreignKey.field.get(kid), kid);
             }
-            for (p in parents) { p.__keepList(self.key(), Relation.models::<T>(groups.getOr("${self.localKey.field.get(p)}", new Array<T>()))); p.__loaded().put(self.key(), groups.getOr("${self.localKey.field.get(p)}", new Array<T>())); }
+            Relation.keepGroups::<T>(parents, self.localKey, self.key(), groups);
         }
     }
 
@@ -293,7 +306,7 @@ namespace orbit {
 
         constructor(parent: Model, foreignKey: string, localKey: string) {
             super(parent, reflect(T));
-            let fk = foreignKey != "" ? foreignKey : Naming.snake(self.parentMap.info.simpleName()) + "_id";
+            let fk = foreignKey != "" ? foreignKey : self.parentMap.snakeName + "_id";
             self.foreignKey = Relation.field(self.relatedMap, fk, "the foreign key of " + self.parentMap.info.simpleName() + "'s hasOne");
             self.localKey = localKey != "" ? Relation.field(self.parentMap, localKey, "a local key") : self.parentMap.requireId();
         }
@@ -373,7 +386,8 @@ namespace orbit {
                 let k = "${self.foreignKey.field.get(kid)}";
                 if (!byKey.containsKey(k)) { byKey.put(k, kid); }
             }
-            for (p in parents) { p.__loaded().put(self.key(), byKey.getOr("${self.localKey.field.get(p)}", null)); }
+            let key = self.key();
+            for (p in parents) { p.__loaded().put(key, byKey.getOr("${self.localKey.field.get(p)}", null)); }
         }
     }
 
@@ -384,7 +398,7 @@ namespace orbit {
 
         constructor(parent: Model, foreignKey: string, ownerKey: string) {
             super(parent, reflect(T));
-            let fk = foreignKey != "" ? foreignKey : Naming.snake(self.relatedMap.info.simpleName()) + "_id";
+            let fk = foreignKey != "" ? foreignKey : self.relatedMap.snakeName + "_id";
             self.foreignKey = Relation.field(self.parentMap, fk, "the foreign key of belongsTo " + self.relatedMap.info.simpleName());
             self.ownerKey = ownerKey != "" ? Relation.field(self.relatedMap, ownerKey, "an owner key") : self.relatedMap.requireId();
         }
@@ -435,9 +449,10 @@ namespace orbit {
                 self.prepare(q, nested);
                 for (o in q.get()) { byKey.put("${self.ownerKey.field.get(o)}", o); }
             }
+            let key = self.key();
             for (p in parents) {
                 let v = self.foreignKey.field.get(p);
-                p.__loaded().put(self.key(), v == null ? null : byKey.getOr("${v}", null));
+                p.__loaded().put(key, v == null ? null : byKey.getOr("${v}", null));
             }
         }
     }
@@ -459,8 +474,8 @@ namespace orbit {
 
         constructor(parent: Model, table: string, foreignPivotKey: string, relatedPivotKey: string, morph: string, inverse: bool) {
             super(parent, reflect(T));
-            let mine = Naming.snake(self.parentMap.info.simpleName());
-            let theirs = Naming.snake(self.relatedMap.info.simpleName());
+            let mine = self.parentMap.snakeName;
+            let theirs = self.relatedMap.snakeName;
             if (morph == "") {
                 self.table = table != "" ? table : (mine < theirs ? mine + "_" + theirs : theirs + "_" + mine);
                 self.foreignPivotKey = foreignPivotKey != "" ? foreignPivotKey : mine + "_id";
@@ -668,12 +683,11 @@ namespace orbit {
             q.whereIn(self.table + "." + self.foreignPivotKey, Relation.keysOf(parents, self.parentKey));
             self.prepare(q, nested);
             let groups = new HashMap<string, Array<T>>();
+            let pivotKey = "pivot_" + self.foreignPivotKey;
             for (o in q.get()) {
-                let k = "${(o as Model).__extra().getOr("pivot_" + self.foreignPivotKey, null)}";
-                if (!groups.containsKey(k)) { groups.put(k, new Array<T>()); }
-                groups[k].push(o);
+                Relation.group::<T>(groups, (o as Model).__extra().getOr(pivotKey, null), o);
             }
-            for (p in parents) { p.__keepList(self.key(), Relation.models::<T>(groups.getOr("${self.parentKey.field.get(p)}", new Array<T>()))); p.__loaded().put(self.key(), groups.getOr("${self.parentKey.field.get(p)}", new Array<T>())); }
+            Relation.keepGroups::<T>(parents, self.parentKey, self.key(), groups);
         }
 
         private fn joinPivot(q: Builder) {
@@ -703,8 +717,8 @@ namespace orbit {
         constructor(parent: Model, firstKey: string, secondKey: string, localKey: string, secondLocalKey: string) {
             super(parent, reflect(T));
             self.throughMap = TableMap.of(reflect(U));
-            let fk = firstKey != "" ? firstKey : Naming.snake(self.parentMap.info.simpleName()) + "_id";
-            let sk = secondKey != "" ? secondKey : Naming.snake(self.throughMap.info.simpleName()) + "_id";
+            let fk = firstKey != "" ? firstKey : self.parentMap.snakeName + "_id";
+            let sk = secondKey != "" ? secondKey : self.throughMap.snakeName + "_id";
             self.firstKey = Relation.field(self.throughMap, fk, "the key of " + self.throughMap.info.simpleName() + " on its owner");
             self.secondKey = Relation.field(self.relatedMap, sk, "the key of " + self.relatedMap.info.simpleName() + " on " + self.throughMap.info.simpleName());
             self.localKey = localKey != "" ? Relation.field(self.parentMap, localKey, "a local key") : self.parentMap.requireId();
@@ -748,15 +762,9 @@ namespace orbit {
             self.prepare(q, nested);
             let groups = new HashMap<string, Array<T>>();
             for (o in q.get()) {
-                let k = "${(o as Model).extra("__through_key")}";
-                if (!groups.containsKey(k)) { groups.put(k, new Array<T>()); }
-                groups[k].push(o);
+                Relation.group::<T>(groups, (o as Model).extra("__through_key"), o);
             }
-            for (p in parents) {
-                let mine = groups.getOr("${self.localKey.field.get(p)}", new Array<T>());
-                p.__keepList(self.key(), Relation.models::<T>(mine));
-                p.__loaded().put(self.key(), mine);
-            }
+            Relation.keepGroups::<T>(parents, self.localKey, self.key(), groups);
         }
         private fn joinThrough(q: Builder) {
             let db = q.conn();
@@ -848,11 +856,9 @@ namespace orbit {
             self.prepare(q, nested);
             let groups = new HashMap<string, Array<T>>();
             for (kid in q.get()) {
-                let k = "${self.idField.field.get(kid)}";
-                if (!groups.containsKey(k)) { groups.put(k, new Array<T>()); }
-                groups[k].push(kid);
+                Relation.group::<T>(groups, self.idField.field.get(kid), kid);
             }
-            for (p in parents) { p.__keepList(self.key(), Relation.models::<T>(groups.getOr("${self.localKey.field.get(p)}", new Array<T>()))); p.__loaded().put(self.key(), groups.getOr("${self.localKey.field.get(p)}", new Array<T>())); }
+            Relation.keepGroups::<T>(parents, self.localKey, self.key(), groups);
         }
     }
 

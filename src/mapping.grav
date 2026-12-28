@@ -23,6 +23,7 @@
 // name), @MorphName("post") (its name in polymorphic relations; the class name
 // otherwise).
 import "std"
+import { Connection } from "grav-db"
 import "behaviors.grav"
 import "casts.grav"
 
@@ -108,11 +109,14 @@ namespace orbit {
         // objects, any), else the type's empty value ("", 0, false), so a nullable
         // column under a plain `string` field reads as "" instead of failing the row.
         public whenNull: any = null
+        // Its name as a JSON object's key, colon included (toJson).
+        public jsonKey: string
 
         constructor(field: FieldInfo, column: string, kind: string) {
             self.field = field;
             self.column = column;
             self.kind = kind;
+            self.jsonKey = Json.quote(field.name) + ":";
             self.code = kind == "decimal" ? 1 : kind == "json" ? 2 : kind == "datetime" ? 3 :
                         kind == "string" ? 4 : kind == "int" || kind == "long" ? 5 : 0;
             if (!field.isNullable() && !field.isObject() && !field.isEnum()) {
@@ -145,6 +149,10 @@ namespace orbit {
         public updatedAt: FieldMap = null
         // Its name in polymorphic relations, and the DB connection it uses ("" for the default).
         public morphName: string
+        // Its class name in snake_case ("order_item"): what foreign keys are named after.
+        public snakeName: string
+        // Whether its class overrides toMap(), so that toJson() has to go through it.
+        public ownToMap: bool = false
         public connection: string = ""
         // The behaviors its class wears (behaviors.grav).
         public behaviors: Array<BehaviorUse> = new Array<BehaviorUse>()
@@ -154,6 +162,8 @@ namespace orbit {
         // morphTo) whose single related object is touched after this class saves.
         public touches: Array<string> = new Array<string>()
         private byName: HashMap<string, FieldMap> = new HashMap<string, FieldMap>()
+        private inserts: HashMap<string, string> = new HashMap<string, string>()   // (insertSql, by driver)
+        private insertLock: Mutex = new Mutex()
 
         private static cache: HashMap<string, TableMap> = new HashMap<string, TableMap>()
         private static morphs: HashMap<string, ClassInfo> = new HashMap<string, ClassInfo>()
@@ -162,7 +172,10 @@ namespace orbit {
         constructor(info: ClassInfo) {
             self.info = info;
             let t = info.decorator("Table");
-            self.table = t != null && t.text(0) != "" ? t.text(0) : Naming.plural(Naming.snake(info.simpleName()));
+            self.snakeName = Naming.snake(info.simpleName());
+            self.table = t != null && t.text(0) != "" ? t.text(0) : Naming.plural(self.snakeName);
+            let toMap = info.method("toMap");
+            self.ownToMap = toMap == null || toMap.declaringClass != reflect(Model).name;
             let mn = info.decorator("MorphName");
             self.morphName = mn != null ? mn.text(0) : info.simpleName();
             let cn = info.decorator("Connection");
@@ -303,6 +316,39 @@ namespace orbit {
             TableMap.lock.lock();
             TableMap.morphs.put(name, info);
             TableMap.lock.unlock();
+        }
+
+        // The INSERT for one row: every column, without a `numbered` id (the database's to
+        // give). Made once for each driver: the same string each time, which the
+        // connection's statement cache then finds quickly.
+        fn insertSql(db: Connection, numbered: bool) -> string {
+            let d = db.driver();
+            let key = numbered ? d + "+" : d;
+            self.insertLock.lock();
+            let known = self.inserts.getOr(key, "");
+            self.insertLock.unlock();
+            if (known != "") { return known; }
+            let cols = new Array<string>();
+            let marks = new Array<string>();
+            for (m in self.fields) {
+                if (numbered && m.isId) { continue; }
+                cols.push(db.quote(m.column));
+                marks.push("?");
+            }
+            let sql = "INSERT INTO " + db.quote(self.table) +
+                (cols.isEmpty() ? (d == "mysql" ? " () VALUES ()" : " DEFAULT VALUES") : " (" + Str.join(cols, ", ") + ") VALUES (" + Str.join(marks, ", ") + ")");
+            if (numbered && d == "postgres") { sql = sql + " RETURNING " + db.quote(self.id.column); }
+            self.insertLock.lock();
+            self.inserts.put(key, sql);
+            self.insertLock.unlock();
+            return sql;
+        }
+        // Whether toMap writes a field or an appended property called `name`.
+        fn writesName(name: string) -> bool {
+            let m = self.find(name);
+            if (m != null && m.field.name == name) { return true; }
+            for (p in self.appends) { if (p.name == name) { return true; } }
+            return false;
         }
 
         // The field mapped by field name or column name, or null.
