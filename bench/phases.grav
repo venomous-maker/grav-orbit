@@ -3,7 +3,7 @@
 //   grav build --release bench/phases.grav -o phases
 //   ./phases                       every phase: milliseconds
 //   ./phases find 5000             one phase, `5000` times
-//   valgrind --tool=callgrind --toggle-collect='*Bench*run*' ./phases find 500
+//   valgrind --tool=callgrind --toggle-collect=Bench_m_run ./phases find 500
 import "std"
 import "../src/orbit.grav"
 

@@ -89,10 +89,8 @@ Then `import "grav-orbit"` brings in Orbit and grav-db (`Sqlite`, `MySql`,
 `Postgres`, `Connection`, `Row`, ...). Orbit depends on grav-db through its
 `grav.toml`, so `grav install` fetches it.
 
-Orbit needs a Grav compiler from November 2026 or later: it uses field
-initializers, named decorator arguments (`@Column("email", length: 190)`),
-`Decimal`, microsecond `DateTime`s, and reflection that creates objects and
-calls methods (`ClassInfo.create`, `MethodInfo.invoke`). The database client
+Orbit needs Grav 1.24.0-beta.8 or later: its methods that take a list also take
+its items one by one (`select("id", "name")`), which needs variadic methods. The database client
 libraries are grav-db's: `libsqlite3` for SQLite, `libmariadb` or
 `libmysqlclient` for MySQL, `libpq` for PostgreSQL, each loaded when the first
 connection is made.
@@ -255,7 +253,7 @@ cy.save()
 // Reading
 let u = User.find(1)                          // a User, or null
 let v = User.findOrFail(1)                    // NotFound when there is none
-let some = User.findMany([1, 2, 3])           // those that exist
+let some = User.findMany(1, 2, 3)             // those that exist
 let all = User.all()
 let first = User.first()
 
@@ -271,7 +269,7 @@ ada.touch()                                   // saves it with updatedAt set to 
 
 // Deleting
 ada.delete()                                  // true when there was a row
-User.destroy([4, 5, 6])                       // by id; how many
+User.destroy(4, 5, 6)                         // by id, or a list of ids; how many
 ```
 
 **Find or make.**
@@ -293,7 +291,7 @@ when it is gone). `u.replicate()` is a copy without the id, not saved; it is a
 whether it is saved yet, and `u.isSame(other)` whether two objects are the same
 row.
 
-**Many at once.** `User.saveAll(users)` saves a list in one transaction.
+**Many at once.** `User.saveAll(users)` (or `saveAll(a, b)`) saves them in one transaction.
 `User.truncate()` deletes every row, and `User.tableName()` is the table's name.
 
 **Mass assignment.** `create`, `make`, `fill`, `update`, `firstOrCreate`,
@@ -335,7 +333,7 @@ User.where("active", true)
 User.query().whereNot(fn(q: Builder) { q.where("role", "guest").orWhere("age", "<", 13) })
 // (and orWhere(fn), orWhereNot(fn) for an OR group)
 
-User.whereIn("name", ["Ada", "Bob"])               // whereNotIn, orWhereIn, orWhereNotIn
+User.whereIn("name", "Ada", "Bob")                 // or a list: whereIn("name", names); whereNotIn, orWhereIn, orWhereNotIn
 User.whereNull("age")                              // whereNotNull, orWhereNull, orWhereNotNull
 User.whereBetween("age", 18, 65)                   // whereNotBetween, orWhereBetween, orWhereNotBetween
 User.whereColumn("updatedAt", ">", "createdAt")    // two columns; orWhereColumn
@@ -343,14 +341,23 @@ User.whereLike("email", "%@example.com")           // whereNotLike, orWhereLike
 User.where("name", "ilike", "ada%")                // case-insensitive (LOWER(...) LIKE LOWER(?) outside PostgreSQL)
 User.query().whereDate("createdAt", ">=", "2026-01-01")   // the date part (a DateTime works too)
 User.query().whereYear("createdAt", "=", 2026)
-User.query().whereKey(7)                           // by id; whereKey([1, 2, 3])
-User.whereRaw("LOWER(name) = ?", ["ada"])          // SQL, with ? arguments; orWhereRaw
+User.query().whereKey(7)                           // by id; whereKey(1, 2, 3), or a list
+User.whereRaw("LOWER(name) = ?", "ada")            // SQL, with ? arguments; orWhereRaw
 Post.whereBelongsTo(ada)                           // posts.user_id = ada.id (the relation named after the class: user)
 Post.whereBelongsTo(ada, "author")                 // through another belongsTo; a list of owners works too
 ```
 
 An empty `whereIn` list matches no rows, and an empty `whereNotIn` list matches
 every row.
+
+**One by one, or a list.** Where a method takes a list, you can write its items
+out: `select("id", "name")` is `select(["id", "name"])`, and
+`whereRaw(sql, 1, "x")` is `whereRaw(sql, [1, "x"])`. Pass a list you already
+have as it is. Lists of values and ids are `Array<any>`: `whereIn`, `whereKey`,
+`findMany`, `destroy`, `detach`, `sync`, `syncWithoutDetaching` and `toggle`
+take two or more items one by one, so that giving them an `Array<long>` is a
+compile error, not a query for one odd value. The arguments of raw SQL have no
+such check: an `Array<long>` there is an error when the query runs.
 
 **JSON columns.** A name `column->key->key` reads a path inside a JSON column
 (a `JsonValue` field, or a `@Cast("json")` one), as text; numbers compare as
@@ -368,7 +375,7 @@ Each key is a plain identifier (letters, digits, `_`). It is SQLite's
 
 **Full-text search.** `whereFullText(["title", "body"], "grav tips")` (and
 `orWhereFullText`) is MySQL's `MATCH ... AGAINST` (it needs a full-text index:
-`t.fullText(["title", "body"])` in the schema), PostgreSQL's
+`t.fullText("title", "body")` in the schema), PostgreSQL's
 `to_tsvector(...) @@ plainto_tsquery(...)` (English; `t.fullText` makes the
 matching GIN index), and on SQLite every word in one of the columns
 (`LIKE`, no index).
@@ -379,13 +386,13 @@ matching GIN index), and on SQLite every word in one of the columns
 
 ```typescript
 // users with a published post
-User.whereIn("id", Post.query().select(["userId"]).where("published", true))
+User.whereIn("id", Post.query().select("userId").where("published", true))
 // users with a profile
 User.whereExists(DB.table("profiles").whereColumn("profiles.user_id", "=", "users.id"))   // whereNotExists, orWhereExists
 // posts above the average
 Post.where("views", ">", DB.table("posts").selectRaw("AVG(views)"))
 // a column from a subquery, read with extra("top_post")
-User.query().selectSub(Post.query().select(["title"])
+User.query().selectSub(Post.query().select("title")
     .whereColumn("posts.user_id", "=", "users.id").orderBy("views", "desc").limit(1), "top_post")
 ```
 
@@ -409,7 +416,7 @@ class User extends Model {
 }
 
 User.scope("adults").count()
-User.query().scope("adults").scope("named", ["B"]).get()
+User.query().scope("adults").scope("named", "B").get()
 ```
 
 A name that is no `@Scope` method of the class is a `ValueError`.
@@ -495,9 +502,9 @@ connection meanwhile (MySQL does not allow it while a result is streaming).
 ### Columns, joins, groups
 
 ```typescript
-User.select(["id", "name"])                              // only these columns
-User.query().select(["id", "name"]).selectRaw("LENGTH(name) AS name_length")
-Post.query().select(["userId"]).distinct()
+User.select("id", "name")                                // only these columns
+User.query().select("id", "name").selectRaw("LENGTH(name) AS name_length")
+Post.query().select("userId").distinct()
 
 DB.table("posts")
     .join("users", "users.id", "=", "posts.user_id")     // leftJoin, rightJoin
@@ -506,10 +513,10 @@ DB.table("posts")
 
 DB.table("posts")
     .selectRaw("user_id, COUNT(*) AS n")
-    .groupBy("user_id")
+    .groupBy("user_id")                                  // several: groupBy("user_id", "published")
     .having("n", ">", 1)                                 // a selected alias, or a field
     .get()
-Post.query().groupBy("userId").havingRaw("COUNT(*) > ?", [1])
+Post.query().groupBy("userId").havingRaw("COUNT(*) > ?", 1)
 ```
 
 With joins, write a column as `table.column`. A column a query selects beyond
@@ -788,7 +795,7 @@ let profile = user.profile().get()                          // a Profile, or nul
 let author = post.author().get()                            // a User, or null
 
 user.posts().create(fields("title", "Hi"))                  // user_id set, saved
-user.posts().save(somePost)                                 // and saveMany(list)
+user.posts().save(somePost)                                 // and saveMany(a, b), or a list
 user.posts().replaceWith([fields("title", "A"), fields("title", "B")])   // the old ones deleted by key, in a transaction
 user.profile().create(fields("bio", "First programmer"))
 
@@ -826,10 +833,10 @@ class User extends Model {
     fn roles() -> BelongsToMany<Role> { return self.belongsToMany() }
     // Pivot columns read with each role, a pivot condition, pivot timestamps.
     fn rankedRoles() -> BelongsToMany<Role> {
-        return self.belongsToMany::<Role>().withPivot(["level"]).withTimestamps()
+        return self.belongsToMany::<Role>().withPivot("level").withTimestamps()
     }
     fn seniorRoles() -> BelongsToMany<Role> {
-        return self.belongsToMany::<Role>().withPivot(["level"]).wherePivot("level", ">=", 3)
+        return self.belongsToMany::<Role>().withPivot("level").wherePivot("level", ">=", 3)
     }
 }
 class Role extends Model {
@@ -845,10 +852,10 @@ class Role extends Model {
 user.roles().attach(admin.id)                           // a key, or the object: attach(admin)
 user.rankedRoles().attach(admin, fields("level", 5))    // with pivot columns
 user.roles().attachMany([1, 2, 3])
-user.roles().detach(editor)                             // how many links went; detachMany(ids), detachAll()
-user.roles().sync([1, 2])                               // exactly these: missing ones attached, others detached
+user.roles().detach(editor)                             // how many links went; detach(a, b), detachMany(ids), detachAll()
+user.roles().sync(1, 2)                                 // exactly these: missing ones attached, others detached
 user.roles().syncWithoutDetaching([3])                  // attach those missing, detach nothing
-user.roles().toggle([1, 4])                             // attach what is not linked, detach what is
+user.roles().toggle(1, 4)                               // attach what is not linked, detach what is
 user.rankedRoles().updateExistingPivot(editor.id, fields("level", 1))
 let ids = user.roles().linkedKeys()                     // the linked keys, from the pivot
 
@@ -930,7 +937,7 @@ is used, so before reading a `morphTo` whose classes may not have been used
 yet, register them, or give a type value its class by hand:
 
 ```typescript
-Orbit.register([reflect(Post), reflect(Video)])
+Orbit.register(reflect(Post), reflect(Video))
 Orbit.morphMap("post", reflect(Post))        // "post" in commentable_type means Post
 ```
 
@@ -942,7 +949,7 @@ query a level for a nested path), so `get()` on it afterwards runs nothing:
 ```typescript
 let users = User.with("posts").with("profile").get()
 let deep = User.with("posts.comments").get()             // posts, and their comments
-let both = User.with(["posts", "roles"]).get()
+let both = User.with("posts", "roles").get()
 let comments = Comment.with("commentable").get()          // morphTo too: one query per type
 
 // Only some of them: a constraint on the loaded relation (the last part of a path)
@@ -951,6 +958,12 @@ let nice = User.with("posts.comments", fn(q: Builder) { q.whereLike("body", "Nic
 // The users that have such posts, with just those loaded
 let busy = User.withWhereHas("posts", fn(q: Builder) { q.where("views", ">", 100) }).get()
 ```
+
+Paths that share a relation load it once: `with("posts.comments", "posts.tags")`
+is one query each for the posts, their comments and their tags, and
+`with("posts", f).with("posts.comments")` loads the comments of the posts `f`
+lets through. A loaded list is the one `get()` gives: what you add to it is in
+`toMap()` and `toJson()` too.
 
 **By what they have.**
 
@@ -971,7 +984,7 @@ A `morphTo` points into several tables, so name the types to look in
 
 ```typescript
 Comment.whereHasMorph("commentable", ["Post", "Video"], fn(q: Builder) { q.whereLike("title", "Grav%") })
-Comment.query().hasMorph("commentable", ["Video"])        // orWhereHasMorph, whereDoesntHaveMorph
+Comment.query().hasMorph("commentable", "Video")          // orWhereHasMorph, whereDoesntHaveMorph
 ```
 
 **Counts and other aggregates** of a relation come with each row:
@@ -1196,14 +1209,17 @@ A class with no `prunable()` method is a `StateError` naming it.
 ```typescript
 let m = user.toMap()                // field name -> value; @Hidden fields left out
 let json = user.toJson()            // DateTime as ISO text, Decimal as a string, Bytes as hex
-user.only(["name", "email"])        // a map of just these
-user.except(["age"])                // all but these
-user.makeHidden(["email"]).toJson() // hide fields on this object
-user.makeVisible(["secret"]).toMap() // show @Hidden ones on this object
+user.only("name", "email")          // a map of just these
+user.except("age")                  // all but these
+user.makeHidden("email").toJson()   // hide fields on this object
+user.makeVisible("secret").toMap()  // show @Hidden ones on this object
 ```
 
 Loaded relations are in the map too (a model as a map, a list as a list of
 maps), and so are the extra columns a query selected (`posts_count`).
+`toJson` writes the fields in the order the class declares them, then the
+appended properties, the extra columns and the relations. A class with a
+`toMap()` of its own gets the JSON of that.
 
 ### Accessors, mutators and casts
 
@@ -1230,8 +1246,8 @@ class Person extends Model {
 
 let p = Person.create(fields("fullName", "Ada Lovelace"))   // the setter fills first and last
 p.toMap()                          // {id: 1, first: "Ada", last: "Lovelace", fullName: "Ada Lovelace", initials: "AL"}
-p.append(["shout"]).toJson()       // any other getter, for this object
-p.makeHidden(["initials"])         // hides an appended one, as it hides a field
+p.append("shout").toJson()         // any other getter, for this object
+p.makeHidden("initials")           // hides an appended one, as it hides a field
 ```
 
 A setter marked `@Guarded` is left alone by mass assignment, as a field is.
@@ -1558,7 +1574,7 @@ threads.
 | `DB.unprepared(sql)` | runs statements without arguments (a script) |
 
 ```typescript
-for (row in DB.select("SELECT name, age FROM users WHERE age > ?", [18])) {
+for (row in DB.select("SELECT name, age FROM users WHERE age > ?", 18)) {
     print(row.getString("name"))
 }
 let n = DB.scalar("SELECT COUNT(*) FROM users")
@@ -1714,16 +1730,16 @@ expects.
 ```typescript
 Schema.table("posts", fn(t: Blueprint) {
     t.index("title")                     // posts_title_index
-    t.index(["user_id", "created_at"])   // posts_user_id_created_at_index
-    t.unique(["user_id", "slug"])        // posts_user_id_slug_unique
-    t.fullText(["title", "body"])        // for whereFullText (MySQL FULLTEXT, PostgreSQL GIN; none on SQLite)
+    t.index("user_id", "created_at")     // posts_user_id_created_at_index
+    t.unique("user_id", "slug")          // posts_user_id_slug_unique
+    t.fullText("title", "body")          // for whereFullText (MySQL FULLTEXT, PostgreSQL GIN; none on SQLite)
 })
 Schema.table("posts", fn(t: Blueprint) {
     t.dropIndex("posts_title_index")
-    t.dropUnique(["user_id", "slug"])
+    t.dropUnique("user_id", "slug")
     t.dropForeign("user_id")
     t.dropColumn("subtitle")
-    t.dropColumns(["a", "b"])
+    t.dropColumns("a", "b")
     t.dropTimestamps()
     t.dropSoftDeletes()
     t.dropRememberToken()
@@ -1731,7 +1747,7 @@ Schema.table("posts", fn(t: Blueprint) {
 })
 ```
 
-`t.primary(["user_id", "role_id"])` in `Schema.create` makes a composite
+`t.primary("user_id", "role_id")` in `Schema.create` makes a composite
 primary key.
 
 SQLite cannot change a column, or add or drop a foreign key on an existing
@@ -1874,7 +1890,7 @@ Most of Eloquent's names are here and mean the same. What differs:
   `@Guarded` ones (and a numbered id); `@Hidden` hides; a field's type is its
   cast, and `@Cast("name")` covers other types. Accessors and mutators are
   [properties](#accessors-mutators-and-casts): `get` and `set`.
-- **Local scopes are `@Scope` methods**, applied by name: `User.scope("popular", [100])`
+- **Local scopes are `@Scope` methods**, applied by name: `User.scope("popular", 100)`
   for Eloquent's `User::popular(100)`. Global
   scopes and traits are [behaviors](#behaviors-model-traits), put on by
   decorators; hooks are methods on the model or a behavior.
@@ -1914,6 +1930,7 @@ Most of Eloquent's names are here and mean the same. What differs:
 ```bash
 grav test tests/orbit.grav
 grav test tests/diagnostics.grav
+grav test tests/variadic.grav
 ORBIT_DB='mysql://user:password@localhost/orbit_test' grav test tests/orbit.grav
 ORBIT_DB='postgresql://user:password@localhost/orbit_test' grav test tests/orbit.grav
 ```
