@@ -6,6 +6,49 @@ compiler versions it builds with.
 
 ## Unreleased
 
+### Added
+
+- **Lists one by one.** Beside the forms that take an `Array`, which are unchanged:
+  `select("id", "name")`, `whereIn("role", "admin", "editor")` (and `whereNotIn`,
+  `orWhereIn`, `orWhereNotIn`), `whereKey(1, 2)`, `findMany(1, 2)`, `destroy(1, 2)`,
+  `with("posts", "roles")`, `groupBy("a", "b")`, `hasMorph("commentable", "Post")`,
+  `scope("between", 18, 65)`; the arguments of `whereRaw`, `orWhereRaw`, `selectRaw`,
+  `havingRaw` and of `DB.select`, `selectOne`, `scalar`, `insert`, `update`, `delete` and
+  `statement`; `insertMany`, `insertOrIgnore`, `saveAll` and `saveMany`; `sync(1, 2)`,
+  `syncWithoutDetaching`, `toggle`, `detach(1, 2)` and `withPivot("level", "note")`;
+  `only`, `except`, `makeHidden`, `makeVisible` and `append`; the schema's `index`,
+  `unique`, `primary`, `fullText`, `dropColumns`, `dropUnique`, `enumeration` and
+  `hasColumns`; `Orbit.register` and `Fake.pick`. Lists of values and ids take at least
+  two items this way, so that an `Array<long>` passed to them stays a compile error.
+
+### Changed
+
+- `toJson()` writes the fields in the order the class declares them, then appended
+  properties, extra columns and relations. The order was a hash table's; the names and
+  values are the same. Code that compares the text, or hashes it (an ETag), sees it change
+  once.
+- A list loaded by `with()` is kept once, not also as a copy for `toMap()`: what you add to
+  the list `get()` gives is now in `toMap()` and `toJson()`, and `push()` saves it.
+- An index with no columns is a `ValueError` (it was SQL the database refused).
+
+### Fixed
+
+- `with("posts.comments", "posts.tags")` read the posts a second time for the tags and lost
+  their comments; `with("posts", f).with("posts.comments")` lost `f`, and loaded every
+  post. Paths through the same relation now load it once and keep what is below it.
+
+### Performance
+
+- Against 0.4.0 on SQLite in memory (`bench/phases.grav`), in CPU instructions: `toJson`
+  55% fewer, a page of an API (filter, count, eager load, JSON) 28%, `find` 23%, `create`
+  21%, building a query 20%, `whereHas` 11%, eager loading 8 to 11%. Loading plain rows and
+  updates gain 2%: their time is in SQLite and in reading and writing dates.
+- 20,000 rows with two related rows each, eagerly loaded: 9% less memory at the peak.
+
+### Requirements
+
+- Needs grav 1.24.0-beta.8 or later, for variadic methods.
+
 ## 0.4.0 (2026-12-18)
 
 - **Migrations on PostgreSQL:** several servers migrating an empty database at once no
