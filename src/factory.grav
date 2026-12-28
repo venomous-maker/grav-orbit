@@ -73,6 +73,7 @@ namespace orbit {
         fn boolean(percent: int = 50) -> bool { return self.rng.nextLong(1, 100) <= (percent as long); }
         // One of `xs`.
         fn pick(xs: Array<string>) -> string { return xs[self.rng.nextInt(0, xs.size() - 1)]; }
+        fn pick(...xs: string) -> string { return xs[self.rng.nextInt(0, xs.length - 1)]; }
         // A moment in the last `days` days, or the next.
         fn pastDate(days: int = 365) -> DateTime { return DateTime.fromUnix(DateTime.now().unix() - self.rng.nextLong(0, (days as long) * 86400)); }
         fn futureDate(days: int = 365) -> DateTime { return DateTime.fromUnix(DateTime.now().unix() + self.rng.nextLong(0, (days as long) * 86400)); }

@@ -129,6 +129,19 @@ Milliseconds, best of 3 (lower is better).
 - Orbit and Eloquent set `created_at` and `updated_at`; the SQLAlchemy models
   do too, with column defaults.
 
+## Orbit's own cost, phase by phase
+
+`phases.grav` runs Orbit alone on SQLite in memory, one kind of work at a time
+(building a query, `find`, loading, eager loading, `toJson`, a whole API page),
+for comparing two versions of Orbit. Each phase prints its time and a number
+that must be the same in both. On a busy machine count instructions instead:
+
+```sh
+grav build --release bench/phases.grav -o phases && ./phases
+./phases find 5000                      # one phase, 5,000 times
+valgrind --tool=callgrind --toggle-collect=Bench_m_run ./phases find 500
+```
+
 ## Running it
 
 ```sh

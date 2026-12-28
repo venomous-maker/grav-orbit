@@ -1,0 +1,294 @@
+// The forms that take their list one by one (`select("id", "name")`), against
+// the Array ones; and toJson(), which writes its text directly, against the
+// JSON of toMap(). On whichever database ORBIT_DB names (SQLite in memory
+// without it).
+import "std"
+import "../src/orbit.grav"
+use db.*
+use orbit.*
+
+enum Level { Low, High }
+
+class VUser extends Model {
+    public id: long = 0
+    public name: string = ""
+    public age: int? = null
+    public city: string = ""
+    @Hidden public secret: string = "s3"
+    fn posts() -> HasMany<VPost> { return self.hasMany() }
+    fn notes() -> HasMany<VNote> { return self.hasMany() }
+    fn roles() -> BelongsToMany<VRole> { return self.belongsToMany::<VRole>().withPivot("level", "note") }
+    @Scope fn between(q: Builder, lo: int, hi: int) { q.whereBetween("age", lo, hi) }
+    @Scope fn named(q: Builder, names: Array<string>) { q.whereRaw("name = ?", names[0]) }
+    @Appended get label() -> string { return self.name + "/" + self.city }
+    get shout() -> string { return Str.upper(self.name) }
+}
+
+class VPost extends Model {
+    public id: long = 0
+    public vUserId: long = 0
+    public title: string = ""
+    fn vUser() -> BelongsTo<VUser> { return self.belongsTo() }
+}
+
+class VNote extends Model {
+    public id: long = 0
+    public vUserId: long = 0
+    public body: string = ""
+}
+
+class VRole extends Model {
+    public id: long = 0
+    public name: string = ""
+}
+
+// A field of every kind.
+class VKinds extends Model {
+    public id: long = 0
+    public i: int = 0
+    public f: float = 0.0
+    public b: bool = false
+    public s: string = ""
+    public sn: string? = null
+    public e: Level = Level.Low
+    public d: Decimal = Decimal.of(0)
+    public dt: DateTime? = null
+    public by: Bytes? = null
+    public j: JsonValue? = null
+    @Cast("json") public m: HashMap<string, any> = null
+    @Cast("csv") public tags: Array<string> = null
+}
+
+// Its own toMap(): toJson() must use it.
+class VOwn extends Model {
+    public id: long = 0
+    public name: string = ""
+    fn toMap() -> HashMap<string, any> { return fields("only", self.name) }
+}
+
+fn connect() -> Connection {
+    let url = env("ORBIT_DB")
+    if (url == "") { return Sqlite.open(":memory:") }
+    return Str.startsWith(url, "postgres") ? Postgres.open(url) as Connection : MySql.open(url) as Connection
+}
+
+fn setUp() {
+    DB.connect(connect())
+    for (t in ["v_users", "v_posts", "v_notes", "v_roles", "v_role_v_user", "v_kinds", "v_owns", "v_things"]) { Schema.dropIfExists(t) }
+    VUser.createTable(); VPost.createTable(); VNote.createTable(); VRole.createTable()
+    Schema.create("v_role_v_user", fn(t: Blueprint) {
+        t.foreignId("v_role_id"); t.foreignId("v_user_id"); t.integer("level").defaultValue(1); t.varchar("note").defaultValue("-")
+        t.primary("v_role_id", "v_user_id")
+    })
+    DB.table("v_users").insertMany(
+        fields("name", "Ada", "age", 36, "city", "London", "secret", "x"),
+        fields("name", "Bob", "age", 17, "city", "Oslo", "secret", "y"),
+        fields("name", "Cy \"q\"\n\\", "age", null, "city", "Oslo", "secret", "z"))
+    for (n in ["admin", "editor", "guest"]) { VRole.create(fields("name", n)) }
+    let ada = VUser.where("name", "Ada").first()
+    ada.posts().saveMany(VPost.make(fields("title", "one")), VPost.make(fields("title", "two")))
+}
+
+fn same(a: Builder, b: Builder) {
+    assert(a.toSql() == b.toSql(), a.toSql() + "\n" + b.toSql())
+    assert("${a.getBindings().size()}" == "${b.getBindings().size()}")
+    for (i, x in a.getBindings()) { assert("${x}" == "${b.getBindings()[i]}") }
+    a.rows(); b.rows()                                  // (and the database takes it)
+}
+
+test "queries: one by one is the same as a list" {
+    setUp()
+    same(VUser.query().select("id", "name"), VUser.query().select(["id", "name"]))
+    same(VUser.select("name"), VUser.select(["name"]))
+    same(VUser.whereIn("name", "Ada", "Bob", "Cy"), VUser.whereIn("name", ["Ada", "Bob", "Cy"]))
+    same(VUser.whereNotIn("name", "Ada", "Bob"), VUser.whereNotIn("name", ["Ada", "Bob"]))
+    same(VUser.where("id", 1).orWhereIn("age", 1, 2), VUser.where("id", 1).orWhereIn("age", [1, 2]))
+    same(VUser.where("id", 1).orWhereNotIn("age", 1, 2), VUser.where("id", 1).orWhereNotIn("age", [1, 2]))
+    same(VUser.query().whereKey(1, 2, 3), VUser.query().whereKey([1, 2, 3]))
+    same(VUser.whereRaw("age > ? AND city = ?", 1, "Oslo"), VUser.whereRaw("age > ? AND city = ?", [1, "Oslo"]))
+    same(VUser.whereRaw("age > ?", 1).orWhereRaw("city = ?", "Oslo"), VUser.whereRaw("age > ?", [1]).orWhereRaw("city = ?", ["Oslo"]))
+    same(VUser.whereRaw("1 = 1"), VUser.whereRaw("1 = 1", []))
+    same(VUser.scope("between", 10, 40), VUser.scope("between", [10, 40]))
+    same(DB.table("v_users").select("city", "age").groupBy("city", "age"), DB.table("v_users").select(["city", "age"]).groupBy("city").groupBy("age"))
+    same(DB.table("v_users").selectRaw("city, COUNT(*) AS n").groupBy("city").havingRaw("COUNT(*) > ?", 1),
+         DB.table("v_users").selectRaw("city, COUNT(*) AS n").groupBy("city").havingRaw("COUNT(*) > ?", [1]))
+    // A list that is one argument of the scope, not its arguments.
+    let names: Array<string> = ["Ada"]
+    assert(VUser.scope("named", names).count() == 1)
+    // A subquery is still a subquery; a spread list goes one by one.
+    assert(VUser.whereIn("id", VPost.query().select("vUserId")).count() == 1)
+    let args = new Array<any>()
+    args.push(1); args.push("Oslo")
+    assert(VUser.whereRaw("age > ? AND city = ?", ...args).count() == 1)
+    // A typed list given as one argument is refused, not bound as something odd.
+    let bad = false
+    try { VUser.whereRaw("name = ?", names).get() } catch (e: DbError) { bad = true }
+    assert(bad)
+
+    assert(DB.select("SELECT name FROM v_users WHERE city = ? AND age IS NULL", "Oslo").size() == 1)
+    assert(DB.selectOne("SELECT name FROM v_users WHERE name = ?", "Bob").getString("name") == "Bob")
+    assert(Builder.toLong(DB.scalar("SELECT COUNT(*) FROM v_users WHERE age > ? AND age < ?", 1, 20)) == 1)
+    assert(DB.update("UPDATE v_users SET age = ? WHERE name = ?", 18, "Bob") == 1)
+    assert(DB.statement("UPDATE v_users SET age = ? WHERE name = ?", 17, "Bob") == 1)
+    DB.insert("INSERT INTO v_roles (name) VALUES (?)", "tmp")
+    assert(DB.delete("DELETE FROM v_roles WHERE name = ?", "tmp") == 1)
+}
+
+test "models and relations: one by one is the same as a list" {
+    setUp()
+    let ids = VUser.query().orderBy("id").pluck("id")
+    assert(VUser.findMany(ids[0], ids[1]).size() == 2)
+    assert(VUser.query().findMany(ids[0], ids[2], 999).size() == 2)
+    let ada = VUser.with("posts", "roles", "notes").where("name", "Ada").first()
+    assert(ada.relationLoaded("posts") && ada.relationLoaded("roles") && ada.relationLoaded("notes"))
+    assert(ada.posts().whereIn("title", "one", "two", "three").count() == 2)
+    assert(Str.join(ada.only("name", "age").keys(), ",") == Str.join(ada.only(["name", "age"]).keys(), ","))
+    assert(!ada.except("name", "posts").containsKey("name"))
+    assert(Str.contains(ada.append("shout").toJson(), "\"shout\":\"ADA\""))
+    assert(!Str.contains(ada.makeHidden("name", "city").toJson(), "\"name\""))
+    assert(Str.contains(ada.makeVisible("name", "secret").toJson(), "\"secret\":\"x\""))
+
+    let r = VRole.query().orderBy("id").pluck("id")
+    ada.roles().sync(r[0], r[1])
+    assert(ada.roles().count() == 2)
+    ada.roles().syncWithoutDetaching(r[1], r[2])
+    assert(ada.roles().linkedKeys().size() == 3)
+    ada.roles().toggle(r[0], r[1])
+    assert(ada.roles().linkedKeys().size() == 1)
+    ada.roles().sync(VRole.find(r[0]), VRole.find(r[1]), VRole.find(r[2]))
+    assert(ada.roles().detach(r[0], r[1]) == 2)
+    assert(ada.roles().whereIn("name", "admin", "guest").count() == 1)
+
+    VUser.saveAll(VUser.make(fields("name", "D")), VUser.make(fields("name", "E")))
+    assert(VUser.count() == 5)
+    let made = VUser.whereIn("name", "D", "E").pluck("id")
+    assert(VUser.destroy(made[0], made[1]) == 2)
+    new Repository<VRole>(DB.connection()).saveAll(VRole.make(fields("name", "p")), VRole.make(fields("name", "q")))
+    assert(VRole.count() == 5)
+    assert(VRole.insertOrIgnore(fields("name", "r"), fields("name", "s")) == 2)
+    Orbit.register(reflect(VUser), reflect(VPost))
+    let one = new Fake(1).pick("a", "b")
+    assert(one == "a" || one == "b")
+}
+
+test "paths through the same relation: each is loaded, and the relation once" {
+    setUp()
+    DB.enableQueryLog()
+    DB.flushQueryLog()
+    let p = VPost.with("vUser.posts", "vUser.notes", "vUser", "vUser.posts.vUser").orderBy("id").first()
+    let sent = DB.getQueryLog().size()
+    DB.disableQueryLog()
+    let u = p.vUser().get()
+    assert(u.relationLoaded("posts") && u.relationLoaded("notes") && u.posts().get()[0].relationLoaded("vUser"))
+    assert(sent == 5, "${sent}")                         // posts, vUser, its posts and notes, their vUser
+    // A constraint given first holds for the paths through it; one given last applies.
+    let one = fn(q: Builder) { q.where("title", "one") }
+    assert(VUser.with("posts", one).with("posts.vUser").first().posts().get().size() == 1)
+    assert(VUser.with("posts.vUser").with("posts", one).first().posts().get().size() == 1)
+    // Lists, and rows with none.
+    let all = VUser.with("posts.vUser", "posts.vUser.roles").orderBy("id").get()
+    assert(all[0].posts().get()[1].vUser().get().relationLoaded("roles") && all[1].posts().get().isEmpty())
+}
+
+test "the schema builder: one by one is the same as a list" {
+    setUp()
+    let a = new Blueprint("v_things")
+    a.id(); a.varchar("x"); a.varchar("y"); a.varchar("z"); a.enumeration("k", "p", "q")
+    a.index("x", "y", "z"); a.unique("x", "z"); a.fullText("x", "y")
+    let b = new Blueprint("v_things")
+    b.id(); b.varchar("x"); b.varchar("y"); b.varchar("z"); b.enumeration("k", ["p", "q"])
+    b.index(["x", "y", "z"]); b.unique(["x", "z"]); b.fullText(["x", "y"])
+    let db = DB.connection()
+    assert(Str.join(a.createSql(db), ";") == Str.join(b.createSql(db), ";"), Str.join(a.createSql(db), ";"))
+    let c = new Blueprint("v_things")
+    c.dropColumns("x", "y"); c.dropUnique("x", "z")
+    let d = new Blueprint("v_things")
+    d.dropColumns(["x", "y"]); d.dropUnique(["x", "z"])
+    assert(Str.join(c.alterSql(db), ";") == Str.join(d.alterSql(db), ";"))
+    assert(Schema.hasColumns("v_users", "name", "city") && !Schema.hasColumns("v_users", "name", "nope"))
+    Schema.create("v_things", fn(t: Blueprint) { t.id(); t.integer("p"); t.integer("q"); t.integer("r") })
+    Schema.dropColumns("v_things", "p", "q")
+    assert(!Schema.hasColumn("v_things", "p") && !Schema.hasColumn("v_things", "q") && Schema.hasColumn("v_things", "r"))
+    let refused = false
+    try { new Blueprint("v_things").unique() } catch (e: ValueError) { refused = true }
+    assert(refused)
+}
+
+// The JSON of toMap(), with its keys sorted (a HashMap has no order).
+fn sorted(j: JsonValue) -> string {
+    let parts = new Array<string>()
+    if (j.isArray()) { for (x in j.asArray()) { parts.push(sorted(x)) } return "[" + Str.join(parts, ",") + "]" }
+    if (!j.isObject()) { return j.toJson() }
+    let keys = j.keys()
+    keys.sort()
+    for (k in keys) { parts.push(k + ":" + sorted(j.get(k))) }
+    return "{" + Str.join(parts, ",") + "}"
+}
+fn agree(m: Model) {
+    let text = m.toJson()
+    let want = Persister.json(m.toMap())
+    assert(sorted(Json.parse(text)) == sorted(want), text + "\n" + want.toJson())
+    assert(text.length == want.toJson().length, text)                  // (no key said twice)
+}
+
+test "toJson is the JSON of toMap" {
+    setUp()
+    VKinds.createTable()
+    VOwn.createTable()
+    agree(new VKinds())
+    let k = new VKinds()
+    k.i = -5; k.f = 1.5; k.b = true; k.s = "a\"b\\c\n\t\u{1} é 日本 </script>"; k.sn = ""; k.e = Level.High
+    k.d = Decimal.parse("12.50"); k.dt = DateTime.parse("2026-01-02 03:04:05"); k.by = Bytes.fromString("hi")
+    k.j = Json.parse("{\"a\": [1, null, {\"b\": 2.5}]}"); k.m = fields("x", 1, "y", null, "z", "q\"")
+    k.tags = ["a", "b"]
+    agree(k)
+    k.f = 0.1 + 0.2; agree(k)
+    k.f = 1e300; agree(k)
+    k.f = 3.0; agree(k)
+    k.save()
+    agree(VKinds.first())
+    agree(VKinds.first().makeHidden("s", "f"))
+
+    for (u in VUser.query().orderBy("id").with("posts.vUser", "roles", "notes").withCount("posts").get()) { agree(u) }
+    for (p in VPost.with("vUser").get()) { agree(p) }
+    agree(VUser.first().makeHidden("label", "name"))
+    agree(VUser.first().makeVisible("secret"))
+    agree(VUser.first().append("shout"))
+    let ada = VUser.where("name", "Ada").first()
+    ada.roles().attach(VRole.first(), fields("level", 4))
+    agree(VUser.with("roles").where("name", "Ada").first())                          // (pivot columns)
+    // An extra column under a relation's name, or an appended one's: said once, as in the map.
+    agree(VUser.query().selectRaw("v_users.*, 7 AS posts").with("posts").first())
+    agree(VUser.query().selectRaw("v_users.*, 7 AS label").first())
+    agree(VUser.query().selectRaw("name, 7 AS n").first())
+    assert(Str.contains(VUser.query().selectRaw("name, 7 AS n").first().toJson(), "\"n\":7"))
+
+    let own = VOwn.create(fields("name", "me"))
+    assert(own.toJson() == "{\"only\":\"me\"}", own.toJson())
+}
+
+test "a loaded list is the one get() gives: what is added to it shows in toMap and toJson" {
+    setUp()
+    let ada = VUser.with("posts").where("name", "Ada").first()
+    ada.posts().get().push(VPost.make(fields("title", "three")))
+    assert(ada.posts().count() == 3)
+    assert(Str.contains(ada.toJson(), "\"title\":\"three\""))
+    agree(ada)
+    ada.posts().get()[0].title = "changed"
+    ada.push()                                              // saves the loaded ones too
+    assert(VPost.where("title", "changed").count() == 1 && VPost.where("title", "three").count() == 1)
+    // Parents with none have a list of their own each.
+    let rest = VUser.with("posts").where("name", "!=", "Ada").get()
+    rest[0].posts().get().push(new VPost())
+    assert(rest[1].posts().get().isEmpty())
+}
+
+test "an insert's SQL is made once per driver, with and without the id" {
+    setUp()
+    let map = TableMap.of(reflect(VRole))
+    let db = DB.connection()
+    assert(map.insertSql(db, true) == map.insertSql(db, true))
+    assert(!Str.contains(map.insertSql(db, true), db.quote("id") + ","))
+    assert(Str.contains(map.insertSql(db, false), db.quote("id") + ","))
+    assert(Str.contains(map.insertSql(db, true), "RETURNING") == (db.driver() == "postgres"))
+}
