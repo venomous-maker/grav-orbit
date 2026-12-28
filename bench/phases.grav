@@ -1,0 +1,81 @@
+// Orbit's own cost, one phase at a time, on SQLite in memory: what to run
+// before and after a change (times, or instruction counts under valgrind).
+//   grav build --release bench/phases.grav -o phases
+//   ./phases                       every phase: milliseconds
+//   ./phases find 5000             one phase, `5000` times
+//   valgrind --tool=callgrind --toggle-collect='*Bench*run*' ./phases find 500
+import "std"
+import "../src/orbit.grav"
+
+use orbit.*
+
+class User extends Model {
+    public id: long = 0
+    public name: string = ""
+    public email: string = ""
+    public age: int = 0
+    public active: bool = true
+    public createdAt: DateTime? = null
+    public updatedAt: DateTime? = null
+    fn posts() -> HasMany<Post> { return self.hasMany() }
+}
+
+class Post extends Model {
+    public id: long = 0
+    public userId: long = 0
+    public title: string = ""
+    public views: int = 0
+    fn user() -> BelongsTo<User> { return self.belongsTo() }
+}
+
+class Bench {
+    // Runs `name` `n` times; a number that depends on what it read (checked between versions).
+    static fn run(name: string, n: int) -> long {
+        let sum = 0 as long
+        switch (name) {
+            // One HTTP request's worth of an API: a filtered page with its relation, as JSON.
+            case "request": for (i in 0..n) {
+                let page = User.where("active", true).where("age", ">", 18 + i % 40).with("posts").orderBy("id").paginate(1, 15)
+                for (u in page.items) { sum += u.toJson().length as long }
+            }
+            case "build": for (i in 0..n) {
+                sum += User.where("active", true).where("age", ">", i % 40).orderBy("age").limit(50).toSql().length as long
+            }
+            case "find": for (i in 0..n) { sum += User.find(i % 1000 + 1).id }
+            case "load": for (_ in 0..n) { sum += User.all().size() as long }                      // (1,000 rows)
+            case "eager": for (_ in 0..n) { for (u in User.with("posts").get()) { sum += u.posts().get().size() as long } }   // (1,000 with 5,000)
+            case "belongs": for (_ in 0..n) { for (p in Post.with("user").limit(1000).get()) { sum += p.user().get().id } }
+            case "json": { let u = User.with("posts").first(); for (_ in 0..n) { sum += u.toJson().length as long } }
+            case "create": DB.transaction(fn() { for (i in 0..n) { User.create(fields("name", "n${i}", "email", "e", "age", i % 90, "active", true)) } })
+            case "update": DB.transaction(fn() { let u = User.find(1); for (_ in 0..n) { u.age = (u.age + 1) % 90; u.save() } })
+            case "count": for (i in 0..n) { sum += User.where("age", ">", i % 60).count() }
+            case "whereHas": for (i in 0..n) { sum += User.whereHas("posts", fn(q: Builder) { q.where("views", ">", i % 50) }).limit(5).get().size() as long }
+            default: throw new ValueError("no phase '" + name + "'")
+        }
+        return sum
+    }
+}
+
+fn main(args: Array<string>) {
+    DB.connect(Sqlite.open(":memory:"))
+    User.createTable()
+    Post.createTable()
+    DB.unprepared("CREATE INDEX posts_user ON posts (user_id)")
+    let users = new Array<HashMap<string, any>>()
+    let posts = new Array<HashMap<string, any>>()
+    for (i in 0..1000) { users.push(fields("name", "user ${i}", "email", "user${i}@example.com", "age", 18 + i % 60, "active", i % 3 != 0, "created_at", "2026-01-02 03:04:05", "updated_at", "2026-01-02 03:04:05")) }
+    for (i in 0..5000) { posts.push(fields("user_id", i / 5 + 1, "title", "post ${i}", "views", i % 100)) }
+    DB.table("users").insertMany(users)
+    DB.table("posts").insertMany(posts)
+    if (args.size() > 1) {
+        print("${args[0]}\t${Bench.run(args[0], Integer.parseOr(args[1], 1) as int)}")
+        return
+    }
+    let phases: Array<string> = ["build", "find", "load", "eager", "belongs", "json", "update", "count", "whereHas", "request", "create"]
+    let times: Array<int> = [20000, 10000, 50, 10, 30, 10000, 10000, 5000, 5000, 1000, 10000]
+    for (i, p in phases) {
+        let sw = new Stopwatch()
+        let check = Bench.run(p, times[i])
+        print("${p}\t${sw.elapsedMs()}\t${check}")
+    }
+}
