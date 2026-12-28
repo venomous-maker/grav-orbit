@@ -20,9 +20,9 @@ const ACCOUNTS: int = 50
 const START: long = 1000
 const COUNTERS: int = 4
 
-fn main() {
-    let seconds = argc() > 1 ? Integer.parseOr(argv(1), 600) : 600
-    let threads = argc() > 2 ? Integer.parseOr(argv(2), 4) as int : 4
+fn main(args: Array<string>) {
+    let seconds = args.size() > 0 ? Integer.parseOr(args[0], 600) : 600
+    let threads = args.size() > 1 ? Integer.parseOr(args[1], 4) as int : 4
     let path = Stress.path("soak")
     Stress.create(path, ACCOUNTS, START, COUNTERS)
     let r1: Connection = Sqlite.openReadOnly(path)

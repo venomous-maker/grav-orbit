@@ -426,7 +426,9 @@ namespace orbit {
         static fn where(name: string, value: any) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).where(name, value); }
         static fn where(group: fn(Builder)) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).where(group); }
         static fn whereIn(name: string, values: Array<any>) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereIn(name, values); }
+        static fn whereIn(name: string, first: any, second: any, ...more: any) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereIn(name, Builder.listFrom(first, second, ...more)); }
         static fn whereNotIn(name: string, values: Array<any>) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereNotIn(name, values); }
+        static fn whereNotIn(name: string, first: any, second: any, ...more: any) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereNotIn(name, Builder.listFrom(first, second, ...more)); }
         static fn whereIn(name: string, sub: Builder) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereIn(name, sub); }
         static fn whereNotIn(name: string, sub: Builder) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereNotIn(name, sub); }
         static fn whereNull(name: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereNull(name); }
@@ -435,12 +437,14 @@ namespace orbit {
         static fn whereLike(name: string, pattern: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereLike(name, pattern); }
         static fn whereColumn(a: string, op: string, b: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereColumn(a, op, b); }
         static fn whereRaw(sql: string, args: Array<any> = new Array<any>()) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereRaw(sql, args); }
+        static fn whereRaw(sql: string, ...args: any) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereRaw(sql, Builder.list(...args)); }
         static fn has(relation: string, op: string = ">=", count: int = 1) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).has(relation, op, count); }
         static fn doesntHave(relation: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).doesntHave(relation); }
         static fn whereHas(relation: string, f: fn(Builder)) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereHas(relation, f); }
         static fn whereDoesntHave(relation: string, f: fn(Builder)) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereDoesntHave(relation, f); }
         static fn with(relation: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).with(relation); }
         static fn with(relations: Array<string>) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).with(relations); }
+        static fn with(first: string, second: string, ...more: string) -> Query<Self> { let q = new Query<Self>(TableMap.of(reflect(Self))).with(first, second); for (r in more) { q.with(r); } return q; }
         static fn withCount(relation: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withCount(relation); }
         static fn withCount(relation: string, f: fn(Builder)) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withCount(relation, f); }
         static fn withSum(relation: string, name: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withSum(relation, name); }
@@ -458,11 +462,13 @@ namespace orbit {
         static fn withTrashed() -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withTrashed(); }
         static fn onlyTrashed() -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).onlyTrashed(); }
         static fn select(names: Array<string>) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).select(names); }
+        static fn select(...names: string) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).select(Builder.names(...names)); }
         static fn orderBy(name: string, direction: string = "asc") -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).orderBy(name, direction); }
         static fn latest(name: string = "createdAt") -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).latest(name); }
         static fn oldest(name: string = "createdAt") -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).oldest(name); }
         static fn limit(n: long) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).limit(n); }
         static fn scope(name: string, args: Array<any> = new Array<any>()) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).scope(name, args); }
+        static fn scope(name: string, ...args: any) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).scope(name, Builder.list(...args)); }
         static fn with(relation: string, f: fn(Builder)) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).with(relation, f); }
         static fn withWhereHas(relation: string, f: fn(Builder)) -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).withWhereHas(relation, f); }
         static fn whereBelongsTo(owner: Model, relation: string = "") -> Query<Self> { return new Query<Self>(TableMap.of(reflect(Self))).whereBelongsTo(owner, relation); }
@@ -488,11 +494,13 @@ namespace orbit {
             return new Query<Self>(TableMap.of(reflect(Self))).upsert(rows, uniqueBy, update);
         }
         static fn insertOrIgnore(rows: Array<HashMap<string, any>>) -> long { return new Query<Self>(TableMap.of(reflect(Self))).insertOrIgnore(rows); }
+        static fn insertOrIgnore(...rows: HashMap<string, any>) -> long { return new Query<Self>(TableMap.of(reflect(Self))).insertOrIgnore(Builder.rowList(...rows)); }
         static fn chunkById(size: int, f: fn(Array<Self>)) { new Query<Self>(TableMap.of(reflect(Self))).chunkById(size, f); }
         // The object with id `id`, or null (a soft-deleted one too: null).
         static fn find(id: any) -> Self { return new Query<Self>(TableMap.of(reflect(Self))).find(id); }
         static fn findOrFail(id: any) -> Self { return new Query<Self>(TableMap.of(reflect(Self))).findOrFail(id); }
         static fn findMany(ids: Array<any>) -> Array<Self> { return new Query<Self>(TableMap.of(reflect(Self))).findMany(ids); }
+        static fn findMany(first: any, second: any, ...more: any) -> Array<Self> { return new Query<Self>(TableMap.of(reflect(Self))).findMany(Builder.listFrom(first, second, ...more)); }
         static fn count() -> long { return new Query<Self>(TableMap.of(reflect(Self))).count(); }
         static fn sum(name: string) -> Decimal { return new Query<Self>(TableMap.of(reflect(Self))).sum(name); }
         static fn avg(name: string) -> float { return new Query<Self>(TableMap.of(reflect(Self))).avg(name); }
@@ -586,12 +594,14 @@ namespace orbit {
         }
         // Deletes the objects with these ids; how many.
         static fn destroy(ids: Array<any>) -> long { return new Query<Self>(TableMap.of(reflect(Self))).whereKey(ids).delete(); }
+        static fn destroy(first: any, second: any, ...more: any) -> long { return Self.destroy(Builder.listFrom(first, second, ...more)); }
         // Saves many new objects in one transaction.
         static fn saveAll(objs: Array<Self>) {
             let map = TableMap.of(reflect(Self));
             let db = DB.connection(map.connection);
             db.transaction(fn() { for (o in objs) { Persister.save(o, map, db); } });
         }
+        static fn saveAll(...objs: Self) { let list = new Array<Self>(objs.length); for (o in objs) { list.push(o); } Self.saveAll(list); }
 
         // ── the table ────────────────────────────────────────────────────────────
         // Creates this class's table from its fields (when it does not exist yet).
@@ -783,12 +793,15 @@ namespace orbit {
         fn toMap() -> HashMap<string, any> { return Persister.toMap(self, self.__map()); }
         // Hides (or shows, though @Hidden) these fields in this object's toMap and toJson.
         fn makeHidden(names: Array<string>) -> Self { for (n in names) { self.__hide().push(n); } return self; }
+        fn makeHidden(...names: string) -> Self { return self.makeHidden(Builder.names(...names)); }
         // Puts these properties' getters (accessors) into its toMap and toJson too.
         fn append(names: Array<string>) -> Self { return self.makeVisible(names); }
+        fn append(...names: string) -> Self { return self.makeVisible(Builder.names(...names)); }
         fn makeVisible(names: Array<string>) -> Self {
             for (n in names) { self.__show().push(n); self.__hide().remove(n); }
             return self;
         }
+        fn makeVisible(...names: string) -> Self { return self.makeVisible(Builder.names(...names)); }
         // Just these fields (by name), or all but these, as a map.
         fn only(names: Array<string>) -> HashMap<string, any> {
             let all = Persister.toMap(self, self.__map());
@@ -796,11 +809,13 @@ namespace orbit {
             for (n in names) { if (all.containsKey(n)) { out.put(n, all[n]); } }
             return out;
         }
+        fn only(...names: string) -> HashMap<string, any> { return self.only(Builder.names(...names)); }
         fn except(names: Array<string>) -> HashMap<string, any> {
             let all = Persister.toMap(self, self.__map());
             for (n in names) { all.remove(n); }
             return all;
         }
+        fn except(...names: string) -> HashMap<string, any> { return self.except(Builder.names(...names)); }
         fn toJson() -> string {
             let map = self.__map();
             if (map.ownToMap) { return Persister.json(self.toMap()).toJson(); }   // (the class has a toMap() of its own)
@@ -897,6 +912,7 @@ namespace orbit {
             let db = self.db;
             db.transaction(fn() { for (o in objs) { Persister.save(o, map, db); } });
         }
+        fn saveAll(...objs: T) { let list = new Array<T>(objs.length); for (o in objs) { list.push(o); } self.saveAll(list); }
         fn delete(obj: T) -> bool { return Persister.delete(obj, self.map, self.db, false); }
         fn createTable() { Schema.createFor(self.map, self.db); }
         fn dropTable() { self.db.exec("DROP TABLE IF EXISTS " + self.db.quote(self.map.table)); }

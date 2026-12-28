@@ -112,11 +112,17 @@ namespace orbit {
         fn whereNot(name: string, value: any) -> Self { return self.compare(" AND ", name, "!=", value); }
         fn whereNot(group: fn(Builder)) -> Self { return self.nest(" AND ", group, true); }
         fn orWhereNot(group: fn(Builder)) -> Self { return self.nest(" OR ", group, true); }
-        // `name` is (not) one of `values` (none: no rows; for whereNotIn, all rows).
+        // `name` is (not) one of `values` (none: no rows; for whereNotIn, all rows):
+        // whereIn("role", "admin", "editor"), or a list. (The values one by one are at least
+        // two, so that an Array<long> is a compile error and not one odd value.)
         fn whereIn(name: string, values: Array<any>) -> Self { return self.inList(" AND ", name, values, false); }
+        fn whereIn(name: string, first: any, second: any, ...more: any) -> Self { return self.whereIn(name, Builder.listFrom(first, second, ...more)); }
         fn whereNotIn(name: string, values: Array<any>) -> Self { return self.inList(" AND ", name, values, true); }
+        fn whereNotIn(name: string, first: any, second: any, ...more: any) -> Self { return self.whereNotIn(name, Builder.listFrom(first, second, ...more)); }
         fn orWhereIn(name: string, values: Array<any>) -> Self { return self.inList(" OR ", name, values, false); }
+        fn orWhereIn(name: string, first: any, second: any, ...more: any) -> Self { return self.orWhereIn(name, Builder.listFrom(first, second, ...more)); }
         fn orWhereNotIn(name: string, values: Array<any>) -> Self { return self.inList(" OR ", name, values, true); }
+        fn orWhereNotIn(name: string, first: any, second: any, ...more: any) -> Self { return self.orWhereNotIn(name, Builder.listFrom(first, second, ...more)); }
         fn whereNull(name: string) -> Self { return self.cond(" AND ", self.col(name) + " IS NULL"); }
         fn whereNotNull(name: string) -> Self { return self.cond(" AND ", self.col(name) + " IS NOT NULL"); }
         fn orWhereNull(name: string) -> Self { return self.cond(" OR ", self.col(name) + " IS NULL"); }
@@ -145,9 +151,12 @@ namespace orbit {
         // The row whose id is `id` (or one of `ids`).
         fn whereKey(id: any) -> Self { return self.where(self.idName(), id); }
         fn whereKey(ids: Array<any>) -> Self { return self.whereIn(self.idName(), ids); }
-        // A condition in SQL, with `?` for its arguments.
+        fn whereKey(first: any, second: any, ...more: any) -> Self { return self.whereKey(Builder.listFrom(first, second, ...more)); }
+        // A condition in SQL, with `?` for its arguments: whereRaw("LOWER(name) = ?", "ada"), or a list of them.
         fn whereRaw(sql: string, args: Array<any> = new Array<any>()) -> Self { return self.condArgs(" AND ", "(" + sql + ")", args); }
+        fn whereRaw(sql: string, ...args: any) -> Self { return self.whereRaw(sql, Builder.list(...args)); }
         fn orWhereRaw(sql: string, args: Array<any> = new Array<any>()) -> Self { return self.condArgs(" OR ", "(" + sql + ")", args); }
+        fn orWhereRaw(sql: string, ...args: any) -> Self { return self.orWhereRaw(sql, Builder.list(...args)); }
         // `name` is (not) among the values a subquery selects: whereIn("id", Post.query().select(["userId"])).
         fn whereIn(name: string, sub: Builder) -> Self { return self.inSub(" AND ", name, sub, false); }
         fn whereNotIn(name: string, sub: Builder) -> Self { return self.inSub(" AND ", name, sub, true); }
@@ -174,7 +183,7 @@ namespace orbit {
             return self.whereIn(keys[0].field.name, ids);
         }
         // Applies the model's local scope `name`: its method marked @Scope, given this query (and `args`).
-        //   @Scope fn popular(q: Builder, min: int) { q.where("votes", ">", min) }     User.scope("popular", [100])
+        //   @Scope fn popular(q: Builder, min: int) { q.where("votes", ">", min) }     User.scope("popular", 100)
         fn scope(name: string, args: Array<any> = new Array<any>()) -> Self {
             if (self.__map == null) { throw new StateError("scopes belong to models: DB.table queries have none"); }
             let m = self.__map.info.method(name);
@@ -187,6 +196,7 @@ namespace orbit {
             m.invoke(self.__map.info.create(), a);
             return self;
         }
+        fn scope(name: string, ...args: any) -> Self { return self.scope(name, Builder.list(...args)); }
         // Applies `f` when `condition` holds (a filter that is optional).
         fn when(condition: bool, f: fn(Builder)) -> Self { if (condition) { f(self); } return self; }
         // Applies `f` unless `condition` holds.
@@ -235,6 +245,7 @@ namespace orbit {
         // Loads `relation` (one query for all the rows; "posts.comments" loads both) with the results.
         fn with(relation: string) -> Self { return self.with(relation, null); }
         fn with(relations: Array<string>) -> Self { for (r in relations) { self.with(r, null); } return self; }
+        fn with(first: string, second: string, ...more: string) -> Self { self.with(first, null); self.with(second, null); for (r in more) { self.with(r, null); } return self; }
         // Loads `relation` narrowed by `f` (its last part: with("posts.comments", f) narrows the comments).
         fn with(relation: string, f: fn(Builder)) -> Self { let m = self.more(); m.withs.push(relation); m.withFns.push(f); return self; }
         // whereHas and with, with the same condition: the rows that have matches, and just those matches loaded.
@@ -244,6 +255,7 @@ namespace orbit {
         fn orWhereHasMorph(relation: string, types: Array<string>, f: fn(Builder)) -> Self { return self.morphCond(" OR ", relation, types, f, false); }
         fn whereDoesntHaveMorph(relation: string, types: Array<string>, f: fn(Builder)) -> Self { return self.morphCond(" AND ", relation, types, f, true); }
         fn hasMorph(relation: string, types: Array<string>) -> Self { return self.morphCond(" AND ", relation, types, null, false); }
+        fn hasMorph(relation: string, ...types: string) -> Self { return self.hasMorph(relation, Builder.names(...types)); }
         // Adds `<relation>_count` (snake_case) to each row: how many it has; read with model.countOf("posts").
         fn withCount(relation: string) -> Self { return self.withCount(relation, null); }
         fn withCount(relation: string, f: fn(Builder)) -> Self {
@@ -287,6 +299,7 @@ namespace orbit {
         // ── columns, joins, groups ──────────────────────────────────────────────
         // Only these columns (field names, or `table.column` with joins).
         fn select(names: Array<string>) -> Self { for (n in names) { self.selects.push(self.col(n)); } return self; }
+        fn select(...names: string) -> Self { for (n in names) { self.selects.push(self.col(n)); } return self; }
         // A column expression in SQL (`selectRaw("COUNT(*) AS total")`).
         fn selectRaw(sql: string, args: Array<any> = new Array<any>()) -> Self {
             self.selects.push(sql);
@@ -309,6 +322,7 @@ namespace orbit {
             for (a in args) { self.more().selectArgs.push(a); }
             return self;
         }
+        fn selectRaw(sql: string, ...args: any) -> Self { return self.selectRaw(sql, Builder.list(...args)); }
         fn distinct() -> Self { self.distinctRows = true; return self; }
         // A subquery's value as one more column, `alias` (read with extra(alias)):
         //   User.query().selectSub(Post.query().select(["title"]).whereColumn("posts.user_id", "=", "users.id").latest().limit(1), "last_post")
@@ -326,6 +340,7 @@ namespace orbit {
         fn leftJoin(table: string, first: string, op: string, second: string) -> Self { return self.joinWith("LEFT", table, first, op, second); }
         fn rightJoin(table: string, first: string, op: string, second: string) -> Self { return self.joinWith("RIGHT", table, first, op, second); }
         fn groupBy(name: string) -> Self { self.more().groups.push(self.col(name)); return self; }
+        fn groupBy(first: string, second: string, ...more: string) -> Self { self.groupBy(first); self.groupBy(second); for (n in more) { self.groupBy(n); } return self; }
         // `having("total", ">", 10)` (a selected alias or a field), or havingRaw for an expression.
         fn having(name: string, op: string, value: any) -> Self {
             let lhs = self.__map != null && self.__map.find(name) != null ? self.col(name)
@@ -339,6 +354,7 @@ namespace orbit {
             for (a in args) { self.more().havingArgs.push(a); }
             return self;
         }
+        fn havingRaw(sql: string, ...args: any) -> Self { return self.havingRaw(sql, Builder.list(...args)); }
 
         // ── order and paging ─────────────────────────────────────────────────────
         // By `name`, "asc" (the default) or "desc".
@@ -490,6 +506,7 @@ namespace orbit {
                 (d == "postgres" ? " ON CONFLICT DO NOTHING" : "");
             return Sql.executeMany(db, self.__name(), sql, self.rowArgs(rows, keys), self.__table);
         }
+        fn insertOrIgnore(...rows: HashMap<string, any>) -> long { return self.insertOrIgnore(Builder.rowList(...rows)); }
         // The rows' names (the first row's), with a model's createdAt and updatedAt added when missing.
         private fn withStamps(rows: Array<HashMap<string, any>>) -> Array<string> {
             let keys = rows[0].keys();
@@ -886,6 +903,21 @@ namespace orbit {
             return name;
         }
         static fn one(v: any) -> Array<any> { let a = new Array<any>(); a.push(v); return a; }
+        // Arguments given one by one, as the list the Array forms take.
+        static fn list(...args: any) -> Array<any> { let a = new Array<any>(args.length); for (x in args) { a.push(x); } return a; }
+        static fn listFrom(first: any, second: any, ...more: any) -> Array<any> {
+            let a = new Array<any>(more.length + 2);
+            a.push(first);
+            a.push(second);
+            for (x in more) { a.push(x); }
+            return a;
+        }
+        static fn names(...args: string) -> Array<string> { let a = new Array<string>(args.length); for (x in args) { a.push(x); } return a; }
+        static fn rowList(...args: HashMap<string, any>) -> Array<HashMap<string, any>> {
+            let a = new Array<HashMap<string, any>>(args.length);
+            for (x in args) { a.push(x); }
+            return a;
+        }
         static fn toLong(v: any) -> long { return v is long ? v as long : v is Decimal ? (v as Decimal).toLong() : v is int ? (v as int) as long : v == null ? 0 : Integer.parseOr("${v}", 0); }
     }
 
@@ -997,6 +1029,7 @@ namespace orbit {
         // The match with id `id`, or null; with ids, those that exist.
         fn find(id: any) -> T { return self.whereKey(id).first(); }
         fn findMany(ids: Array<any>) -> Array<T> { return self.whereKey(ids).get(); }
+        fn findMany(first: any, second: any, ...more: any) -> Array<T> { return self.findMany(Builder.listFrom(first, second, ...more)); }
         fn findOrFail(id: any) -> T {
             let one = self.whereKey(id).first();
             if (one == null) { throw new NotFound("no " + self.__map.info.simpleName() + " with id ${id}"); }
@@ -1156,6 +1189,7 @@ namespace orbit {
             }
             return Sql.executeMany(db, self.__name(), "INSERT INTO " + db.quote(self.__table) + " (" + Str.join(cols, ", ") + ") VALUES (" + Str.join(marks, ", ") + ")", all, self.__table);
         }
+        fn insertMany(...rows: HashMap<string, any>) -> long { return self.insertMany(Builder.rowList(...rows)); }
     }
 
     // A query's matches, read a page at a time in id order (see Query.iterate).

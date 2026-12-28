@@ -18,9 +18,9 @@ const ACCOUNTS: int = 50
 const START: long = 1000
 const COUNTERS: int = 4
 
-fn main() {
-    let threads = argc() > 1 ? Integer.parseOr(argv(1), 8) as int : 8
-    let ops = argc() > 2 ? Integer.parseOr(argv(2), 1500) as int : 1500
+fn main(args: Array<string>) {
+    let threads = args.size() > 0 ? Integer.parseOr(args[0], 8) as int : 8
+    let ops = args.size() > 1 ? Integer.parseOr(args[1], 1500) as int : 1500
     let path = Stress.path("load")
     Stress.create(path, ACCOUNTS, START, COUNTERS)
     Orbit.cacheQueries(256)

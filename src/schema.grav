@@ -139,6 +139,7 @@ namespace orbit {
             for (v in values) { c.allowed.push(v); }
             return c;
         }
+        fn enumeration(name: string, ...values: string) -> ColumnDef { return self.enumeration(name, Builder.names(...values)); }
         fn mediumText(name: string) -> ColumnDef { return self.add(name, "mediumText"); }
         fn ipAddress(name: string = "ip_address") -> ColumnDef { let c = self.add(name, "string"); c.length = 45; return c; }
         fn macAddress(name: string = "mac_address") -> ColumnDef { let c = self.add(name, "string"); c.length = 17; return c; }
@@ -184,15 +185,20 @@ namespace orbit {
         // ── indexes ──────────────────────────────────────────────────────────────
         fn index(column: string) { let a = new Array<string>(); a.push(column); self.index(a); }
         fn index(columns: Array<string>) { self.addIndex("index", columns); }
+        fn index(first: string, second: string, ...more: string) { let a = Builder.names(...more); a.insert(0, second); a.insert(0, first); self.index(a); }
         fn unique(columns: Array<string>) { self.addIndex("unique", columns); }
+        fn unique(...columns: string) { self.addIndex("unique", Builder.names(...columns)); }
         fn primary(columns: Array<string>) { self.addIndex("primary", columns); }
+        fn primary(...columns: string) { self.addIndex("primary", Builder.names(...columns)); }
         // A full-text index for whereFullText (MySQL FULLTEXT, PostgreSQL GIN over the same tsvector; none on SQLite).
         fn fullText(columns: Array<string>) { self.addIndex("fulltext", columns); }
+        fn fullText(...columns: string) { self.addIndex("fulltext", Builder.names(...columns)); }
         // ── changes (Schema.table) ───────────────────────────────────────────────
         fn dropColumn(name: string) { self.commands.push("dropColumn|" + Builder.ident(name)); }
         fn renameColumn(from: string, to: string) { self.commands.push("renameColumn|" + Builder.ident(from) + "|" + Builder.ident(to)); }
         fn dropIndex(name: string) { self.commands.push("dropIndex|" + Builder.ident(name)); }
         fn dropColumns(names: Array<string>) { for (n in names) { self.dropColumn(n); } }
+        fn dropColumns(...names: string) { for (n in names) { self.dropColumn(n); } }
         fn dropTimestamps() { self.dropColumn("created_at"); self.dropColumn("updated_at"); }
         fn dropSoftDeletes() { self.dropColumn("deleted_at"); }
         fn dropRememberToken() { self.dropColumn("remember_token"); }
@@ -204,6 +210,7 @@ namespace orbit {
             for (c in columns) { cols.push(Builder.ident(c)); }
             self.dropIndex(self.table + "_" + Str.join(cols, "_") + "_unique");
         }
+        fn dropUnique(...columns: string) { self.dropUnique(Builder.names(...columns)); }
         // Drops a polymorphic pair (<name>_type, <name>_id) and its index.
         fn dropMorphs(name: string) {
             self.dropIndex(self.table + "_" + name + "_type_" + name + "_id_index");
@@ -268,6 +275,7 @@ namespace orbit {
         }
 
         private fn addIndex(kind: string, columns: Array<string>) {
+            if (columns.isEmpty()) { throw new ValueError("an index needs at least one column"); }
             let cols = new Array<string>();
             for (c in columns) { cols.push(Builder.ident(c)); }
             self.indexCols.push(cols);
@@ -352,7 +360,9 @@ namespace orbit {
             for (c in columns) { if (!have.contains(c)) { return false; } }
             return true;
         }
+        static fn hasColumns(table: string, ...columns: string) -> bool { return Schema.hasColumns(table, Builder.names(...columns)); }
         static fn dropColumns(table: string, columns: Array<string>) { Schema.table(table, fn(t: Blueprint) { t.dropColumns(columns) }); }
+        static fn dropColumns(table: string, ...columns: string) { Schema.dropColumns(table, Builder.names(...columns)); }
         // The tables of the database (its current schema).
         static fn getTables() -> Array<string> {
             let db = DB.connection();

@@ -328,28 +328,36 @@ namespace orbit {
         static fn inTransaction(name: string = "default") -> bool { return DB.connection(name).inTransaction(); }
 
         // ── raw SQL (with `?` arguments) ─────────────────────────────────────────
+        // The arguments go one by one or as a list: DB.select("... WHERE age > ? AND role = ?", 18, "admin").
         // Reads go to the read connection (readConnection), writes to the write one.
         static fn select(sql: string, args: Array<any> = new Array<any>()) -> ResultSet {
             let db = DB.readConnection();
             return Sql.query(db, "default", sql, args, DB.isReplica(db));
         }
+        static fn select(sql: string, ...args: any) -> ResultSet { return DB.select(sql, Builder.list(...args)); }
         static fn selectOne(sql: string, args: Array<any> = new Array<any>()) -> Row {
             let db = DB.readConnection();
             return Sql.queryOne(db, "default", sql, args, DB.isReplica(db));
         }
+        static fn selectOne(sql: string, ...args: any) -> Row { return DB.selectOne(sql, Builder.list(...args)); }
         // The first column of the first row, or null.
         static fn scalar(sql: string, args: Array<any> = new Array<any>()) -> any {
             let db = DB.readConnection();
             return Sql.queryValue(db, "default", sql, args, DB.isReplica(db));
         }
+        static fn scalar(sql: string, ...args: any) -> any { return DB.scalar(sql, Builder.list(...args)); }
         // Runs an INSERT; the new row's id. (Raw writes drop every cached result of
         // the connection: Orbit cannot tell which tables they change.)
         static fn insert(sql: string, args: Array<any> = new Array<any>()) -> long { return Sql.insert(DB.connection(), "default", sql, args, ""); }
+        static fn insert(sql: string, ...args: any) -> long { return DB.insert(sql, Builder.list(...args)); }
         // Runs an UPDATE or DELETE; the rows it changed.
         static fn update(sql: string, args: Array<any> = new Array<any>()) -> long { return Sql.execute(DB.connection(), "default", sql, args, ""); }
+        static fn update(sql: string, ...args: any) -> long { return DB.update(sql, Builder.list(...args)); }
         static fn delete(sql: string, args: Array<any> = new Array<any>()) -> long { return Sql.execute(DB.connection(), "default", sql, args, ""); }
+        static fn delete(sql: string, ...args: any) -> long { return DB.delete(sql, Builder.list(...args)); }
         // Runs any statement; the rows it changed.
         static fn statement(sql: string, args: Array<any> = new Array<any>()) -> long { return Sql.execute(DB.connection(), "default", sql, args, ""); }
+        static fn statement(sql: string, ...args: any) -> long { return DB.statement(sql, Builder.list(...args)); }
         // Runs statements without arguments (a script).
         static fn unprepared(sql: string) { Sql.exec(DB.connection(), "default", sql); }
         // The DB name `db` is connected under (a replica: its write connection's
