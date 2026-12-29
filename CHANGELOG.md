@@ -6,6 +6,16 @@ compiler versions it builds with.
 
 ## Unreleased
 
+### Requirements
+
+- Needs grav 1.25.0 or later.
+
+### Changed
+
+- `toJson()` writes values straight into its text with the standard library's `Json.write`, nested maps and
+  lists included (they went through a JSON tree): about 20% fewer instructions for a flat model, 30% with a map or a
+  list in it. The JSON is byte for byte the same. `@Cast("json")` fields and `Debugbar.toJson()` are written the same way.
+
 ## 0.5.0 (2026-12-29)
 
 ### Added

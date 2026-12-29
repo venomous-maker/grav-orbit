@@ -267,6 +267,18 @@ test "toJson is the JSON of toMap" {
     assert(own.toJson() == "{\"only\":\"me\"}", own.toJson())
 }
 
+test "jsonText writes what a JSON tree of the value would" {
+    let same = fn(v: any) { let text = Persister.jsonText(v); let want = Persister.json(v).toJson(); assert(text == want, text + "\n" + want) }
+    let inner = new Array<any>()
+    for (v in [null as any, true as any, -5 as any, 1735689600123456 as long as any, (0.1 + 0.2) as any, 1e300 as any, "q\"\n\u{1} é" as any]) { inner.push(v); same(v) }
+    let zero = 0.0
+    inner.push(1.0 / zero)
+    inner.push(DateTime.fromUnix(1700000000, 5)); inner.push(Decimal.parse("12.50")); inner.push(Bytes.fromString("hi"))
+    inner.push(Json.parse("{\"a\": [1, 2.5]}")); inner.push(Level.High)
+    same(inner)
+    same(fields("k\"", inner, "empty", new Array<any>(), "map", new HashMap<string, any>(), "deep", fields("x", inner)))
+}
+
 test "a loaded list is the one get() gives: what is added to it shows in toMap and toJson" {
     setUp()
     let ada = VUser.with("posts").where("name", "Ada").first()

@@ -304,7 +304,7 @@ namespace orbit {
         // append() or a name used twice, goes through toMap.)
         static fn writeJson(sb: StringBuilder, obj: any, map: TableMap) {
             let model: Model = obj is Model ? obj as Model : null;
-            if (model != null && !Persister.writable(model, map)) { sb.append(Persister.json(Persister.toMap(obj, map)).toJson()); return; }
+            if (model != null && !Persister.writable(model, map)) { Persister.writeValue(sb, Persister.toMap(obj, map)); return; }
             let hide: Array<string> = model == null ? null : model.__hd;
             let sep = "{";
             for (m in map.fields) {
@@ -315,16 +315,16 @@ namespace orbit {
             }
             for (p in map.appends) {
                 if (p.has("Hidden") || (hide != null && hide.contains(p.name))) { continue; }
-                sb.append(sep).append(Json.quote(p.name)).append(":");
+                Json.write(sb.append(sep), p.name).append(":");
                 Persister.writeValue(sb, p.get(obj));
                 sep = ",";
             }
             if (model != null && model.__ex != null) {
-                for ((k, x) in model.__ex) { sb.append(sep).append(Json.quote(k)).append(":"); Persister.writeValue(sb, x); sep = ","; }
+                for ((k, x) in model.__ex) { Json.write(sb.append(sep), k).append(":"); Persister.writeValue(sb, x); sep = ","; }
             }
             if (model != null && model.__nm != null) {
                 for ((k, key) in model.__nm) {
-                    sb.append(sep).append(Json.quote(k)).append(":");
+                    Json.write(sb.append(sep), k).append(":");
                     Persister.writeLoaded(sb, model.__loaded().getOr(key, null));
                     sep = ",";
                 }
@@ -360,13 +360,27 @@ namespace orbit {
         }
         // One value, as json() has it.
         private static fn writeValue(sb: StringBuilder, v: any) {
-            if (v == null) { sb.append("null"); }
-            else if (v is string) { sb.append(Json.quote(v as string)); }
-            else if (v is long) { sb.appendInt(v as long); }
-            else if (v is int) { sb.appendInt((v as int) as long); }
-            else if (v is bool) { sb.append((v as bool) ? "true" : "false"); }
-            else if (v is DateTime) { sb.append(Json.quote((v as DateTime).iso())); }
-            else { sb.append(Persister.json(v).toJson()); }
+            if (v is DateTime) { Json.write(sb, (v as DateTime).iso()); }
+            else if (v is Bytes) { Json.write(sb, (v as Bytes).toHex()); }
+            else if (v is HashMap<string, any>) {
+                let sep = "{";
+                for ((k, x) in v as HashMap<string, any>) {
+                    Json.write(sb.append(sep), k).append(":");
+                    Persister.writeValue(sb, x);
+                    sep = ",";
+                }
+                sb.append(sep == "{" ? "{}" : "}");
+            } else if (v is Array<any>) {
+                sb.append("[");
+                for (i, x in v as Array<any>) { if (i > 0) { sb.append(","); } Persister.writeValue(sb, x); }
+                sb.append("]");
+            } else { Json.write(sb, v); }                             // (what is no JSON value, a Decimal say: its text)
+        }
+        // The JSON text of a value, as json(v).toJson() has it, with no JsonValues made.
+        static fn jsonText(v: any) -> string {
+            let sb = new StringBuilder();
+            Persister.writeValue(sb, v);
+            return sb.toString();
         }
         // A value as JSON.
         static fn json(v: any) -> JsonValue {
@@ -818,7 +832,7 @@ namespace orbit {
         fn except(...names: string) -> HashMap<string, any> { return self.except(Builder.names(...names)); }
         fn toJson() -> string {
             let map = self.__map();
-            if (map.ownToMap) { return Persister.json(self.toMap()).toJson(); }   // (the class has a toMap() of its own)
+            if (map.ownToMap) { return Persister.jsonText(self.toMap()); }   // (the class has a toMap() of its own)
             let sb = new StringBuilder();
             Persister.writeJson(sb, self, map);
             return sb.toString();
