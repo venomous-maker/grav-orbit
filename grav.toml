@@ -1,6 +1,6 @@
 name = "grav-orbit"
 lib = "src/orbit.grav"
-grav = ">=1.24.0"
+grav = ">=1.25.0"
 paths = ["src"]
 
 [dependencies]

@@ -81,7 +81,7 @@ namespace orbit {
             if (value is JsonValue) { return Casts.plain(value as JsonValue); }
             return Casts.plain(Json.parse("${value}"));
         }
-        fn set(value: any) -> any { return Persister.json(value).toJson(); }
+        fn set(value: any) -> any { return Persister.jsonText(value); }
     }
 
     // @Cast("csv"): an Array<string> kept as "a,b,c" (no commas in the values).

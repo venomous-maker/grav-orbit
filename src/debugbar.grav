@@ -145,23 +145,24 @@ namespace orbit {
             sb.append(",\"lazyLoads\":{");
             for (i, k in Debugbar.sortedKeys(st.lazyLoads)) {
                 if (i > 0) { sb.append(","); }
-                sb.append(Json.quote(k)).append(":").appendInt(st.lazyLoads[k]);
+                Json.write(sb, k).append(":").appendInt(st.lazyLoads[k]);
             }
             sb.append("},\"repeated\":[");
             for (i, r in st.repeated) {
                 if (i > 0) { sb.append(","); }
-                sb.append("{\"sql\":").append(Json.quote(r.sql)).append(",\"count\":").appendInt(r.count)
+                Json.write(sb.append("{\"sql\":"), r.sql).append(",\"count\":").appendInt(r.count)
                   .append(",\"ms\":").append(Format.fixed(r.ms, 3)).append(",\"identical\":").appendBool(r.identical).append("}");
             }
             sb.append("],\"statements\":[");
             for (i, e in DB.getQueryLog()) {
                 if (i > 0) { sb.append(","); }
-                sb.append("{\"sql\":").append(Json.quote(e.sql)).append(",\"bindings\":[");
-                for (j, b in e.bindings) { if (j > 0) { sb.append(","); } sb.append(Json.quote(Sql.show(b))); }
-                sb.append("],\"connection\":").append(Json.quote(e.connection))
+                Json.write(sb.append("{\"sql\":"), e.sql).append(",\"bindings\":[");
+                for (j, b in e.bindings) { if (j > 0) { sb.append(","); } Json.write(sb, Sql.show(b)); }
+                Json.write(sb.append("],\"connection\":"), e.connection)
                   .append(",\"ms\":").append(Format.fixed(e.ms, 3)).append(",\"rows\":").appendInt(e.rows)
                   .append(",\"read\":").appendBool(e.read).append(",\"cached\":").appendBool(e.cached)
-                  .append(",\"replica\":").appendBool(e.replica).append(",\"error\":").append(Json.quote(e.error)).append("}");
+                  .append(",\"replica\":").appendBool(e.replica).append(",\"error\":");
+                Json.write(sb, e.error).append("}");
             }
             sb.append("]}");
             return sb.toString();
