@@ -89,7 +89,7 @@ Then `import "grav-orbit"` brings in Orbit and grav-db (`Sqlite`, `MySql`,
 `Postgres`, `Connection`, `Row`, ...). Orbit depends on grav-db through its
 `grav.toml`, so `grav install` fetches it.
 
-Orbit needs Grav 1.24.0-beta.8 or later: its methods that take a list also take
+Orbit needs Grav 1.25.0 or later: its methods that take a list also take
 its items one by one (`select("id", "name")`), which needs variadic methods. The database client
 libraries are grav-db's: `libsqlite3` for SQLite, `libmariadb` or
 `libmysqlclient` for MySQL, `libpq` for PostgreSQL, each loaded when the first
